@@ -216,6 +216,28 @@ final class UserAgentTests: XCTestCase {
         XCTAssertEqual(makeSDK(userAgent: "  ").userAgent, DecisionSDK.defaultUserAgent)
     }
 
+    func testCustomUserAgentKeepsOnlyPermittedHeaderCharacters() {
+        XCTAssertEqual(DecisionSDK.resolve(userAgent: "Evil/1.0\r\nX-Injected: yes"), "Evil/1.0X-Injected: yes")
+        XCTAssertEqual(DecisionSDK.resolve(userAgent: "Caf\u{e9} \u{1F600}/1.0"), "Caf /1.0")
+        XCTAssertEqual(DecisionSDK.resolve(userAgent: "a\u{0}\u{7f}b"), "ab")
+        XCTAssertEqual(DecisionSDK.resolve(userAgent: "  a\tb~ "), "a\tb~")
+        XCTAssertEqual(DecisionSDK.resolve(userAgent: "\u{8363}\u{8000}"), DecisionSDK.defaultUserAgent)
+        XCTAssertEqual(DecisionSDK.resolve(userAgent: nil), DecisionSDK.defaultUserAgent)
+        XCTAssertEqual(makeSDK(userAgent: "MyApp/1.0\n(iPhone)").userAgent, "MyApp/1.0(iPhone)")
+    }
+
+    func testDoesNotChangeTheConfigurationOfTheCaller() {
+        let configuration = URLSessionConfiguration.ephemeral
+        _ = DecisionSDK(
+            keyStore: FakeKeyStore(),
+            transport: nil,
+            queue: .main,
+            requestTimeout: 5,
+            userAgent: customUserAgent,
+            baseConfiguration: configuration)
+        XCTAssertNil(configuration.httpAdditionalHeaders?["User-Agent"])
+    }
+
     // MARK: - Custom transport
 
     func testCustomTransportStillReceivesRequests() {
@@ -231,5 +253,6 @@ final class UserAgentTests: XCTestCase {
         XCTAssertEqual(transport.requests.first?.httpMethod, "POST")
         // A custom transport sets its own headers. The SDK does not put User-Agent on the request.
         XCTAssertNil(transport.requests.first?.value(forHTTPHeaderField: "User-Agent"))
+        XCTAssertEqual(sdk.userAgent, customUserAgent)
     }
 }

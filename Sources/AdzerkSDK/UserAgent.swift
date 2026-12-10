@@ -31,7 +31,7 @@ enum UserAgent {
         }
     }
 
-    // Web views on Apple platforms report these fixed tokens for every OS version.
+    // Web views on Apple platforms report these two tokens with the same value on every OS version.
     private static let webKit = "AppleWebKit/605.1.15 (KHTML, like Gecko)"
     private static let mobile = "Mobile/15E148"
 
@@ -74,16 +74,18 @@ enum UserAgent {
     /// The hardware identifier of the device, such as `iPhone15,2`. In the simulator this is the
     /// identifier of the simulated device.
     static func machineIdentifier() -> String {
+        #if targetEnvironment(simulator)
         if let simulated = ProcessInfo.processInfo.environment["SIMULATOR_MODEL_IDENTIFIER"] {
             return simulated
         }
+        #endif
 
         var systemInfo = utsname()
         uname(&systemInfo)
         let mirror = Mirror(reflecting: systemInfo.machine)
         return mirror.children.reduce("") { identifier, element in
             guard let value = element.value as? Int8, value != 0 else { return identifier }
-            return identifier + String(UnicodeScalar(UInt8(value)))
+            return identifier + String(UnicodeScalar(UInt8(bitPattern: value)))
         }
     }
 }

@@ -60,12 +60,26 @@ public class DecisionSDK {
     private let decoder = AdzerkJSONDecoder()
     private let sessionConfiguration: URLSessionConfiguration
     
-    /** The `User-Agent` header value that this instance sends with each request. */
+    /** The `User-Agent` header value that this instance sends with the requests that it sends through its own
+     `URLSession`. If you pass your own `Transport`, only the `firePixel` requests go through that session.
+     */
     public let userAgent: String
     
-    private static func resolve(userAgent: String?) -> String {
-        guard let custom = userAgent?.trimmingCharacters(in: .whitespacesAndNewlines), !custom.isEmpty else {
+    /** Returns the header value to send for a custom value. `URLSession` drops a header value that has a line
+     break and does not send non-ASCII characters correctly, so only tab and printable ASCII characters are kept.
+     A nil value, or a value that is empty after this, selects the default.
+     */
+    static func resolve(userAgent: String?) -> String {
+        guard let userAgent = userAgent else {
             return defaultUserAgent
+        }
+        let permitted = userAgent.unicodeScalars.filter { $0.value == 0x09 || (0x20...0x7e).contains($0.value) }
+        let custom = String(String.UnicodeScalarView(permitted)).trimmingCharacters(in: .whitespaces)
+        if custom.isEmpty {
+            return defaultUserAgent
+        }
+        if custom != userAgent {
+            logger.log(.warning, message: "The custom User-Agent has characters that are not permitted in a header value. They were removed.")
         }
         return custom
     }
@@ -74,10 +88,12 @@ public class DecisionSDK {
      Parameters:
      - keyStore: The object that will store user keys. Defaults to a Keychain-based store.
      - transport: The object that sends requests. Defaults to a `URLSession`-based transport. A custom transport
-       sets its own headers: the SDK does not add `User-Agent` to the requests that it sends.
+       sets its own headers: the SDK does not add `User-Agent` to the requests that it sends. The `firePixel`
+       requests do not go through the transport and always have the SDK `User-Agent`.
      - queue: The queue that all callbacks will be dispatched on. Defaults to `DispatchQueue.main`.
      - userAgent: The `User-Agent` header value to send with each request. Defaults to `DecisionSDK.defaultUserAgent`,
-       which identifies the device and the OS version.
+       which identifies the device and the OS version. Characters that are not permitted in a header value
+       (control and non-ASCII characters) are removed.
      */
     public convenience init(
         keyStore: UserKeyStore = UserKeyStoreKeychain(),
@@ -107,15 +123,17 @@ public class DecisionSDK {
         let userAgent = Self.resolve(userAgent: userAgent)
         self.userAgent = userAgent
         
-        var headers = baseConfiguration.httpAdditionalHeaders ?? [:]
+        // Use a copy, so that the configuration of the caller does not change.
+        let configuration = (baseConfiguration.copy() as? URLSessionConfiguration) ?? baseConfiguration
+        var headers = configuration.httpAdditionalHeaders ?? [:]
         headers["X-Adzerk-Sdk-Version"] = "adzerk-decision-sdk-ios:\(Self.SDKVersion)"
         headers["User-Agent"] = userAgent
-        baseConfiguration.httpAdditionalHeaders = headers
-        self.sessionConfiguration = baseConfiguration
+        configuration.httpAdditionalHeaders = headers
+        self.sessionConfiguration = configuration
         
         self.keyStore = keyStore
         self.queue = queue
-        let session = URLSession(configuration: baseConfiguration)
+        let session = URLSession(configuration: configuration)
         self.session = session
         self.requestTimeout = requestTimeout
         self.transport = transport ?? NetworkTransport(session: session, logger: Self.logger, callbackQueue: queue)
