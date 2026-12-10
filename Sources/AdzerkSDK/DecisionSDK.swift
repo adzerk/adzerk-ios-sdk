@@ -18,6 +18,12 @@ public class DecisionSDK {
     
     public static var logger = Logger()
     
+    /** The `User-Agent` header value that the SDK sends when no custom value is passed to `init`.
+     It identifies the device and the OS version, in the same shape as the User-Agent of a web view on the device.
+     For example: `Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148`
+     */
+    public static let defaultUserAgent: String = UserAgent.current
+    
     /** The base URL template to use for API requests. {subdomain} must be replaced in this template string before use. */
     private static let AdzerkHostnameTemplate = "{subdomain}.adzerk.net"
     
@@ -52,27 +58,64 @@ public class DecisionSDK {
     private let queue: DispatchQueue
     private let requestTimeout: TimeInterval
     private let decoder = AdzerkJSONDecoder()
+    private let sessionConfiguration: URLSessionConfiguration
     
-    private static var sessionConfiguration: URLSessionConfiguration {
-        let config = URLSessionConfiguration.default
-        config.httpAdditionalHeaders = ["X-Adzerk-Sdk-Version" : "adzerk-decision-sdk-ios:\(Self.SDKVersion)"]
-        return config
+    /** The `User-Agent` header value that this instance sends with each request. */
+    public let userAgent: String
+    
+    private static func resolve(userAgent: String?) -> String {
+        guard let custom = userAgent?.trimmingCharacters(in: .whitespacesAndNewlines), !custom.isEmpty else {
+            return defaultUserAgent
+        }
+        return custom
     }
     
     /** Initializes a new instance of `AdzerkSDK`
      Parameters:
      - keyStore: The object that will store user keys. Defaults to a Keychain-based store.
+     - transport: The object that sends requests. Defaults to a `URLSession`-based transport. A custom transport
+       sets its own headers: the SDK does not add `User-Agent` to the requests that it sends.
      - queue: The queue that all callbacks will be dispatched on. Defaults to `DispatchQueue.main`.
+     - userAgent: The `User-Agent` header value to send with each request. Defaults to `DecisionSDK.defaultUserAgent`,
+       which identifies the device and the OS version.
      */
-    public init(
+    public convenience init(
         keyStore: UserKeyStore = UserKeyStoreKeychain(),
         transport: Transport? = nil,
         queue: DispatchQueue = .main,
-        requestTimeout: TimeInterval = 30
+        requestTimeout: TimeInterval = 30,
+        userAgent: String? = nil
     ) {
+        self.init(
+            keyStore: keyStore,
+            transport: transport,
+            queue: queue,
+            requestTimeout: requestTimeout,
+            userAgent: userAgent,
+            baseConfiguration: .default)
+    }
+    
+    /// Lets tests supply the base session configuration, for example to add a stub `URLProtocol`.
+    init(
+        keyStore: UserKeyStore,
+        transport: Transport?,
+        queue: DispatchQueue,
+        requestTimeout: TimeInterval,
+        userAgent: String?,
+        baseConfiguration: URLSessionConfiguration
+    ) {
+        let userAgent = Self.resolve(userAgent: userAgent)
+        self.userAgent = userAgent
+        
+        var headers = baseConfiguration.httpAdditionalHeaders ?? [:]
+        headers["X-Adzerk-Sdk-Version"] = "adzerk-decision-sdk-ios:\(Self.SDKVersion)"
+        headers["User-Agent"] = userAgent
+        baseConfiguration.httpAdditionalHeaders = headers
+        self.sessionConfiguration = baseConfiguration
+        
         self.keyStore = keyStore
         self.queue = queue
-        let session = URLSession(configuration: Self.sessionConfiguration)
+        let session = URLSession(configuration: baseConfiguration)
         self.session = session
         self.requestTimeout = requestTimeout
         self.transport = transport ?? NetworkTransport(session: session, logger: Self.logger, callbackQueue: queue)
@@ -139,7 +182,7 @@ public class DecisionSDK {
         }
         let urlRequest = URLRequest(url: url)
         let sessionDelegate = NoRedirectSessionDelegate()
-        let session = URLSession(configuration: Self.sessionConfiguration, delegate: sessionDelegate, delegateQueue: nil)
+        let session = URLSession(configuration: sessionConfiguration, delegate: sessionDelegate, delegateQueue: nil)
         let task = session.dataTask(with: urlRequest) { (data, response, error) in
             if let error = error {
                 callbackQueue.async {
@@ -233,7 +276,7 @@ extension DecisionSDK {
         }
         let urlRequest = URLRequest(url: url)
         let sessionDelegate = NoRedirectSessionDelegate()
-        let session = URLSession(configuration: Self.sessionConfiguration, delegate: sessionDelegate, delegateQueue: nil)
+        let session = URLSession(configuration: sessionConfiguration, delegate: sessionDelegate, delegateQueue: nil)
         do {
             let (_, response) = try await session.data(for: urlRequest)
             guard let http = response as? HTTPURLResponse else {
