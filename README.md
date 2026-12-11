@@ -360,6 +360,30 @@ By default, warnings and errors will be directed to `os_log`. You can configure 
 DecisionSDK.logger.level = .debug
 ```
 
+## User-Agent
+
+The SDK sends a `User-Agent` header that identifies the device with each request (ad requests, pixel and impression requests, and UserDB requests). Kevel uses this header to detect the device type and the OS version.
+
+By default the SDK sends a value with the same shape as the User-Agent of a web view on the device, for example:
+
+```
+Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148
+```
+
+`DecisionSDK.defaultUserAgent` returns this value.
+
+To send a different value, pass it when you create the client:
+
+```swift
+let client = DecisionSDK(userAgent: "MyApp/1.0 (iPhone; iOS 18.5)")
+```
+
+Characters that are not permitted in a header value (control and non-ASCII characters) are removed from a custom value.
+
+The SDK sets `User-Agent` on each request, so a custom `Transport` receives requests that already have it. The `firePixel` requests do not go through the transport and have the same `User-Agent`.
+
+Before version 2.4.0 the SDK did not set this header, and requests went out with the `URLSession` default (`<App>/<build> CFNetwork/<version> Darwin/<version>`).
+
 ## App Transport Security
 
 Adzerk's API Server is compliant with App Transport Security.
@@ -409,6 +433,8 @@ After a few seconds, your changes will be live on [https://adzerk.github.io/adze
 This SDK is released under the Apache 2.0 license. See [LICENSE](https://github.com/adzerk/adzerk-ios-sdk/tree/master/LICENSE) for more information.
 
 # Changelog
+
+- 2.4.0 (unreleased): Send a device `User-Agent` on all requests by default, and add the `userAgent` parameter to `DecisionSDK.init` to send a custom value. Earlier versions sent the `URLSession` default (`<App>/<build> CFNetwork/<version> Darwin/<version>`). This changes behavior: device type and OS detection now see a device User-Agent, so reporting by device can change after the upgrade
 
 - 2.3.1: Add support for group property to User schema
 
