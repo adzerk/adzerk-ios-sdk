@@ -1,5 +1,5 @@
 import XCTest
-import AdzerkSDK
+@testable import AdzerkSDK
 
 #if swift(>=5.5)
 
@@ -17,7 +17,7 @@ final class DecisionSDKAsyncAwaitTests: XCTestCase {
         DecisionSDK.defaultSiteId = siteId
         DecisionSDK.logger.level = .debug
         fakeKeyStore = FakeKeyStore()
-        sdk = DecisionSDK(keyStore: fakeKeyStore)
+        sdk = makeStubbedSDK(keyStore: fakeKeyStore)
     }
 
     func testDefaultNetworkId() {
@@ -175,7 +175,7 @@ final class DecisionSDKAsyncAwaitTests: XCTestCase {
     
     func testSavesUserKeyOnPlacementRequest() async {
         let fakeKeyStore = FakeKeyStore()
-        let sdk = DecisionSDK(keyStore: fakeKeyStore)
+        let sdk = makeStubbedSDK(keyStore: fakeKeyStore)
         
         let placement = Placements.standard(divName: "div1", adTypes: [5])
         let result = await sdk.request(placement: placement)
