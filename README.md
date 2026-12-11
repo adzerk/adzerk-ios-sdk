@@ -380,7 +380,7 @@ let client = DecisionSDK(userAgent: "MyApp/1.0 (iPhone; iOS 18.5)")
 
 Characters that are not permitted in a header value (control and non-ASCII characters) are removed from a custom value.
 
-If you pass your own `Transport`, that transport sets its own headers and the SDK does not add `User-Agent` to its requests. The `firePixel` requests do not go through the transport, so they always have the SDK `User-Agent`.
+The SDK sets `User-Agent` on each request, so a custom `Transport` receives requests that already have it. The `firePixel` requests do not go through the transport and have the same `User-Agent`.
 
 Before version 2.4.0 the SDK did not set this header, and requests went out with the `URLSession` default (`<App>/<build> CFNetwork/<version> Darwin/<version>`).
 

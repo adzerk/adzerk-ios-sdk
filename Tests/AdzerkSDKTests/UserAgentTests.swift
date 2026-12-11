@@ -240,7 +240,7 @@ final class UserAgentTests: XCTestCase {
 
     // MARK: - Custom transport
 
-    func testCustomTransportStillReceivesRequests() {
+    func testCustomTransportReceivesRequestsWithUserAgent() {
         let transport = RecordingTransport()
         let sdk = DecisionSDK(keyStore: FakeKeyStore(), transport: transport, userAgent: customUserAgent)
 
@@ -251,8 +251,10 @@ final class UserAgentTests: XCTestCase {
 
         XCTAssertEqual(transport.requests.count, 2)
         XCTAssertEqual(transport.requests.first?.httpMethod, "POST")
-        // A custom transport sets its own headers. The SDK does not put User-Agent on the request.
-        XCTAssertNil(transport.requests.first?.value(forHTTPHeaderField: "User-Agent"))
+        // The SDK sets User-Agent on each request before it gives the request to a custom transport.
+        for request in transport.requests {
+            XCTAssertEqual(request.value(forHTTPHeaderField: "User-Agent"), customUserAgent)
+        }
         XCTAssertEqual(sdk.userAgent, customUserAgent)
     }
 }

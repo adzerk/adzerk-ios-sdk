@@ -60,8 +60,8 @@ public class DecisionSDK {
     private let decoder = AdzerkJSONDecoder()
     private let sessionConfiguration: URLSessionConfiguration
     
-    /** The `User-Agent` header value that this instance sends with the requests that it sends through its own
-     `URLSession`. If you pass your own `Transport`, only the `firePixel` requests go through that session.
+    /** The `User-Agent` header value that this instance sends with each request. The SDK sets it on each
+     request, so a custom `Transport` receives requests that already have it.
      */
     public let userAgent: String
     
@@ -87,9 +87,9 @@ public class DecisionSDK {
     /** Initializes a new instance of `AdzerkSDK`
      Parameters:
      - keyStore: The object that will store user keys. Defaults to a Keychain-based store.
-     - transport: The object that sends requests. Defaults to a `URLSession`-based transport. A custom transport
-       sets its own headers: the SDK does not add `User-Agent` to the requests that it sends. The `firePixel`
-       requests do not go through the transport and always have the SDK `User-Agent`.
+     - transport: The object that sends requests. Defaults to a `URLSession`-based transport. The SDK sets
+       `User-Agent` on each request before it gives the request to the transport. The `firePixel` requests do
+       not go through the transport and have the same `User-Agent`.
      - queue: The queue that all callbacks will be dispatched on. Defaults to `DispatchQueue.main`.
      - userAgent: The `User-Agent` header value to send with each request. Defaults to `DecisionSDK.defaultUserAgent`,
        which identifies the device and the OS version. Characters that are not permitted in a header value
@@ -136,7 +136,9 @@ public class DecisionSDK {
         let session = URLSession(configuration: configuration)
         self.session = session
         self.requestTimeout = requestTimeout
-        self.transport = transport ?? NetworkTransport(session: session, logger: Self.logger, callbackQueue: queue)
+        self.transport = UserAgentTransport(
+            base: transport ?? NetworkTransport(session: session, logger: Self.logger, callbackQueue: queue),
+            userAgent: userAgent)
     }
     
     public func request<P: Placement>(placement: P, options: PlacementRequest<P>.Options? = nil, completion: @escaping (Result<PlacementResponse, AdzerkError>) -> Void) {
@@ -311,3 +313,41 @@ extension DecisionSDK {
 }
 
 #endif
+
+/// Sets the `User-Agent` header on each request, then gives the request to the wrapped transport.
+/// This keeps one source for the value, for the default transport and for a custom one.
+struct UserAgentTransport: Transport {
+    let base: Transport
+    let userAgent: String
+
+    var timeout: TimeInterval { base.timeout }
+    var callbackQueue: DispatchQueue { base.callbackQueue }
+
+    private func prepare(_ request: URLRequest) -> URLRequest {
+        var request = request
+        request.setValue(userAgent, forHTTPHeaderField: "User-Agent")
+        return request
+    }
+
+    func send(_ request: URLRequest, completion: @escaping (Result<Data, AdzerkError>) -> Void) {
+        base.send(prepare(request), completion: completion)
+    }
+
+    func send<T>(_ request: URLRequest, decode: @escaping (Data) throws -> T, completion: @escaping (Result<T, AdzerkError>) -> Void) {
+        base.send(prepare(request), decode: decode, completion: completion)
+    }
+
+    #if swift(>=5.5)
+
+    @available(macOS 12.0, iOS 15.0, watchOS 8.0, tvOS 15.0, *)
+    func send(_ request: URLRequest) async -> Result<Data, AdzerkError> {
+        await base.send(prepare(request))
+    }
+
+    @available(macOS 12.0, iOS 15.0, watchOS 8.0, tvOS 15.0, *)
+    func send<T>(_ request: URLRequest, decode: @escaping (Data) throws -> T) async -> Result<T, AdzerkError> {
+        await base.send(prepare(request), decode: decode)
+    }
+
+    #endif
+}
