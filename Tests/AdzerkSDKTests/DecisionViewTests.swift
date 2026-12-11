@@ -1,0 +1,329 @@
+import XCTest
+@testable import AdzerkSDK
+
+#if canImport(UIKit)
+import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
+
+final class DecisionViewTests: XCTestCase {
+
+    private var rtb: PlacementDecision!
+    private var raw: PlacementDecision!
+    private var template: PlacementDecision!
+    private var nativeRtb: PlacementDecision!
+    private var inlineRtb: PlacementDecision!
+
+    override func setUp() {
+        super.setUp()
+        do {
+            let response = try AdzerkJSONDecoder().decode(PlacementResponse.self, from: Data(Self.jsonResponse.utf8))
+            rtb = response.decisions["rtb"]?.first
+            raw = response.decisions["raw"]?.first
+            template = response.decisions["template"]?.first
+            nativeRtb = response.decisions["nativeRtb"]?.first
+            inlineRtb = response.decisions["inlineRtb"]?.first
+        } catch {
+            XCTFail("could not decode the fixture: \(error)")
+        }
+    }
+
+    // MARK: - Content type
+
+    func testRecognizesRtbContent() throws {
+        let content = try XCTUnwrap(rtb.contents.first)
+        XCTAssertEqual(content.type, .rtb)
+        XCTAssertEqual(content.type, .other("rtb"), "rtb must stay equal to the value that earlier versions decoded")
+        XCTAssertEqual(content.type?.key, "rtb")
+        XCTAssertTrue(content.isRTB)
+        XCTAssertTrue(rtb.isRTB)
+        XCTAssertNil(content.data?["imageUrl"])
+        XCTAssertTrue(content.body?.contains("https://bidder.example/creative-320x50.png") ?? false)
+
+        XCTAssertEqual(raw.contents.first?.type, .raw)
+        XCTAssertFalse(raw.contents.first?.isRTB ?? true)
+        XCTAssertFalse(raw.isRTB)
+    }
+
+    // MARK: - Markup
+
+    func testBuildsMarkupForRtbDecision() throws {
+        let markup = try XCTUnwrap(AdMarkup(decision: rtb))
+        let body = try XCTUnwrap(rtb.contents.first?.body)
+        XCTAssertEqual(markup.html, AdMarkup.htmlPrefix + body + AdMarkup.htmlSuffix)
+        XCTAssertEqual(markup.width, 320)
+        XCTAssertEqual(markup.height, 50)
+    }
+
+    func testBuildsImageMarkupForDirectDecision() throws {
+        let markup = try XCTUnwrap(AdMarkup(decision: raw))
+        XCTAssertTrue(markup.html.contains(
+            "<a href=\"https://e-23.adzerk.net/r?e=raw\"><img src=\"https://static.adzerk.net/banner.png?a=1&amp;b=2\"></a>"))
+        XCTAssertEqual(markup.width, 300)
+        XCTAssertEqual(markup.height, 250)
+    }
+
+    func testBuildsNoMarkupForDecisionsItCannotShow() {
+        // custom template with no image
+        XCTAssertNil(AdMarkup(decision: template))
+        // rtb bidder answered with JSON for a native ad
+        XCTAssertNil(AdMarkup(decision: nativeRtb))
+    }
+
+    // MARK: - Impression
+
+    func testImpressionGateFiresOnceWhenLoadedAndVisible() {
+        var count = 0
+        let gate = ImpressionGate { count += 1 }
+
+        gate.isLoaded = true
+        XCTAssertEqual(count, 0, "must not fire before the view is visible")
+        XCTAssertFalse(gate.hasFired)
+
+        gate.isVisible = true
+        XCTAssertEqual(count, 1)
+        XCTAssertTrue(gate.hasFired)
+
+        gate.isVisible = false
+        gate.isVisible = true
+        gate.isLoaded = true
+        XCTAssertEqual(count, 1, "must fire one time only")
+    }
+
+    func testImpressionGateDoesNotFireWhenVisibleButNotLoaded() {
+        var count = 0
+        let gate = ImpressionGate { count += 1 }
+        gate.isVisible = true
+        XCTAssertEqual(count, 0)
+        gate.isLoaded = true
+        XCTAssertEqual(count, 1)
+    }
+
+    // MARK: - Click
+
+    func testClickOnRtbAdFiresClickUrlAndOpensTheBidderLink() throws {
+        let tapped = try XCTUnwrap(URL(string: "https://bidder.example/click?id=1"))
+        let click = AdClick(tapped: tapped, clickUrl: rtb.clickUrl)
+        XCTAssertEqual(click.pixelUrl?.absoluteString, "https://e-23.adzerk.net/r?e=rtb")
+        XCTAssertEqual(click.openUrl, tapped)
+    }
+
+    func testClickOnDirectAdOpensClickUrlAndFiresNoPixel() throws {
+        let clickUrl = try XCTUnwrap(raw.clickUrl)
+        let click = AdClick(tapped: clickUrl, clickUrl: clickUrl)
+        // the click URL records the click when it is opened; the view does not fire it a second time
+        XCTAssertNil(click.pixelUrl)
+        XCTAssertEqual(click.openUrl, clickUrl)
+    }
+
+    func testClickDoesNotOpenUnsafeUrl() throws {
+        let tapped = try XCTUnwrap(URL(string: "file:///private/var/mobile/secrets.plist"))
+        let click = AdClick(tapped: tapped, clickUrl: rtb.clickUrl)
+        XCTAssertNil(click.openUrl)
+    }
+
+    // MARK: - View
+
+    #if canImport(WebKit) && (canImport(UIKit) || canImport(AppKit))
+
+    func testCanShow() {
+        XCTAssertTrue(DecisionView.canShow(rtb))
+        XCTAssertTrue(DecisionView.canShow(raw))
+        XCTAssertFalse(DecisionView.canShow(template))
+        XCTAssertFalse(DecisionView.canShow(nativeRtb))
+    }
+
+    func testDoesNotShowCustomTemplateDecision() {
+        let transport = RecordingTransport()
+        let view = DecisionView(frame: CGRect(x: 0, y: 0, width: 320, height: 50))
+        XCTAssertFalse(view.show(template, sdk: DecisionSDK(keyStore: FakeKeyStore(), transport: transport)))
+        XCTAssertNil(view.decision)
+        XCTAssertEqual(view.subviews.count, 0)
+        XCTAssertEqual(transport.urls, [])
+    }
+
+    func testShowFiresImpressionOnceWhenLoadedInWindow() {
+        let transport = RecordingTransport()
+        let sdk = DecisionSDK(keyStore: FakeKeyStore(), transport: transport)
+        let delegate = RecordingDelegate()
+        delegate.impression = expectation(description: "impression recorded")
+
+        let view = DecisionView(frame: CGRect(x: 0, y: 0, width: 320, height: 50))
+        view.delegate = delegate
+        let window = Self.makeWindow(with: view)
+
+        XCTAssertTrue(view.show(inlineRtb, sdk: sdk))
+        XCTAssertEqual(view.subviews.count, 1)
+        XCTAssertEqual(view.intrinsicContentSize, CGSize(width: 320, height: 50))
+
+        waitForExpectations(timeout: 10, handler: nil)
+
+        XCTAssertEqual(delegate.loadCount, 1)
+        XCTAssertEqual(delegate.impressionCount, 1)
+        XCTAssertEqual(transport.urls.map { $0.absoluteString }, ["https://e-23.adzerk.net/i.gif?e=inline"])
+
+        view.clear()
+        XCTAssertNil(view.decision)
+        XCTAssertEqual(view.subviews.count, 0)
+        _ = window
+    }
+
+    func testShowDoesNotFireImpressionOutsideWindow() {
+        let transport = RecordingTransport()
+        let sdk = DecisionSDK(keyStore: FakeKeyStore(), transport: transport)
+        let delegate = RecordingDelegate()
+        delegate.load = expectation(description: "markup loaded")
+
+        let view = DecisionView(frame: CGRect(x: 0, y: 0, width: 320, height: 50))
+        view.delegate = delegate
+        XCTAssertTrue(view.show(inlineRtb, sdk: sdk))
+
+        waitForExpectations(timeout: 10, handler: nil)
+        XCTAssertEqual(transport.urls, [], "must not fire before the view is in a window")
+
+        let window = Self.makeWindow(with: view)
+        XCTAssertEqual(transport.urls.map { $0.absoluteString }, ["https://e-23.adzerk.net/i.gif?e=inline"])
+        XCTAssertEqual(delegate.impressionCount, 1)
+        _ = window
+    }
+
+    private static func makeWindow(with view: DecisionView) -> AnyObject {
+        #if canImport(UIKit)
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 320, height: 480))
+        window.isHidden = false
+        window.addSubview(view)
+        return window
+        #else
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 320, height: 480), styleMask: [.borderless], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView?.addSubview(view)
+        return window
+        #endif
+    }
+
+    private final class RecordingDelegate: DecisionViewDelegate {
+        var load: XCTestExpectation?
+        var impression: XCTestExpectation?
+        var loadCount = 0
+        var impressionCount = 0
+
+        func decisionViewDidLoad(_ view: DecisionView) {
+            loadCount += 1
+            load?.fulfill()
+        }
+
+        func decisionViewDidRecordImpression(_ view: DecisionView) {
+            impressionCount += 1
+            impression?.fulfill()
+        }
+    }
+
+    #endif
+
+    /// Records the URL of each request and sends nothing to the network.
+    private final class RecordingTransport: Transport {
+        var urls: [URL] = []
+
+        func send(_ request: URLRequest, completion: @escaping (Result<Data, AdzerkError>) -> Void) {
+            if let url = request.url {
+                urls.append(url)
+            }
+            completion(.success(Data()))
+        }
+
+        func send<T>(_ request: URLRequest, decode: @escaping (Data) throws -> T, completion: @escaping (Result<T, AdzerkError>) -> Void) {
+            completion(.failure(.invalidResponse))
+        }
+
+        #if swift(>=5.5)
+
+        @available(macOS 12.0, iOS 15.0, watchOS 8.0, tvOS 15.0, *)
+        func send(_ request: URLRequest) async -> Result<Data, AdzerkError> {
+            .failure(.invalidResponse)
+        }
+
+        @available(macOS 12.0, iOS 15.0, watchOS 8.0, tvOS 15.0, *)
+        func send<T>(_ request: URLRequest, decode: @escaping (Data) throws -> T) async -> Result<T, AdzerkError> {
+            .failure(.invalidResponse)
+        }
+
+        #endif
+    }
+
+    // Hand-made decisions. "rtb" has the shape that the ad server returns for a programmatic ad with HTML markup:
+    // the body is the markup from the bidder with tracking pixels appended, and data has no imageUrl.
+    private static let jsonResponse = """
+    {
+      "user": { "key": "ad39231daeb043f2a9610414f08394b5" },
+      "decisions": {
+        "rtb": {
+          "adId": 111, "creativeId": 222, "flightId": 333, "campaignId": 444,
+          "clickUrl": "https://e-23.adzerk.net/r?e=rtb",
+          "contents": [
+            {
+              "type": "rtb",
+              "body": "<img src='https://bidder.example/imp?price=1.23' width='1' height='1'><a href='https://bidder.example/click?id=1' target='_blank'><img src='https://bidder.example/creative-320x50.png' width='320' height='50'></a><script src='https://bidder.example/adchoices.js'></script><img src='https://partner.example/win?price=1.23'>",
+              "data": { "height": 50, "width": 320 }
+            }
+          ],
+          "height": 50, "width": 320,
+          "events": [],
+          "impressionUrl": "https://e-23.adzerk.net/i.gif?e=rtb"
+        },
+        "raw": {
+          "adId": 112, "creativeId": 223, "flightId": 334, "campaignId": 445,
+          "clickUrl": "https://e-23.adzerk.net/r?e=raw",
+          "contents": [
+            {
+              "type": "raw",
+              "body": "",
+              "data": { "height": 250, "width": 300, "imageUrl": "https://static.adzerk.net/banner.png?a=1&b=2", "ctTitle": "Weekly deals" }
+            }
+          ],
+          "events": [],
+          "impressionUrl": "https://e-23.adzerk.net/i.gif?e=raw"
+        },
+        "template": {
+          "adId": 113, "creativeId": 224, "flightId": 335, "campaignId": 446,
+          "clickUrl": "https://e-23.adzerk.net/r?e=template",
+          "contents": [
+            {
+              "type": "raw",
+              "body": "",
+              "data": { "height": 250, "width": 300, "ctTitle": "Weekly deals", "ctBody": "Save now" }
+            }
+          ],
+          "events": [],
+          "impressionUrl": "https://e-23.adzerk.net/i.gif?e=template"
+        },
+        "nativeRtb": {
+          "adId": 114, "creativeId": 225, "flightId": 336, "campaignId": 447,
+          "clickUrl": "https://e-23.adzerk.net/r?e=native",
+          "contents": [
+            {
+              "type": "rtb",
+              "body": "{\\"title\\":\\"Weekly deals\\"}",
+              "data": { "height": 250, "width": 300, "rtb": { "pixels": ["https://partner.example/win"] } }
+            }
+          ],
+          "events": [],
+          "impressionUrl": "https://e-23.adzerk.net/i.gif?e=native"
+        },
+        "inlineRtb": {
+          "adId": 115, "creativeId": 226, "flightId": 337, "campaignId": 448,
+          "clickUrl": "https://e-23.adzerk.net/r?e=inline",
+          "contents": [
+            {
+              "type": "rtb",
+              "body": "<a href='https://bidder.example/click?id=1'>Weekly deals</a>",
+              "data": { "height": 50, "width": 320 }
+            }
+          ],
+          "events": [],
+          "impressionUrl": "https://e-23.adzerk.net/i.gif?e=inline"
+        }
+      }
+    }
+    """
+}

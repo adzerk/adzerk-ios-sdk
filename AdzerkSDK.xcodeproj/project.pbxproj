@@ -32,6 +32,7 @@
 		OBJ_105 /* FakeKeyStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = OBJ_41 /* FakeKeyStore.swift */; };
 		OBJ_106 /* LoggerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = OBJ_42 /* LoggerTests.swift */; };
 		OBJ_107 /* PlacementTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = OBJ_43 /* PlacementTests.swift */; };
+		7B7B20062F0B000100C0FFEE /* DecisionViewTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7B7B20052F0B000100C0FFEE /* DecisionViewTests.swift */; };
 		OBJ_108 /* UserKeyStoreKeychainTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = OBJ_44 /* UserKeyStoreKeychainTests.swift */; };
 		OBJ_109 /* XCTestManifests.swift in Sources */ = {isa = PBXBuildFile; fileRef = OBJ_45 /* XCTestManifests.swift */; };
 		OBJ_111 /* AdzerkSDK.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = "AdzerkSDK::AdzerkSDK::Product" /* AdzerkSDK.framework */; };
@@ -52,6 +53,8 @@
 		OBJ_74 /* URL+Query.swift in Sources */ = {isa = PBXBuildFile; fileRef = OBJ_25 /* URL+Query.swift */; };
 		OBJ_75 /* Placement.swift in Sources */ = {isa = PBXBuildFile; fileRef = OBJ_26 /* Placement.swift */; };
 		OBJ_76 /* PlacementContent.swift in Sources */ = {isa = PBXBuildFile; fileRef = OBJ_27 /* PlacementContent.swift */; };
+		7B7B20042F0B000100C0FFEE /* DecisionViewSupport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7B7B20032F0B000100C0FFEE /* DecisionViewSupport.swift */; };
+		7B7B20022F0B000100C0FFEE /* DecisionView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7B7B20012F0B000100C0FFEE /* DecisionView.swift */; };
 		OBJ_77 /* PlacementDecision.swift in Sources */ = {isa = PBXBuildFile; fileRef = OBJ_28 /* PlacementDecision.swift */; };
 		OBJ_78 /* PlacementEvent.swift in Sources */ = {isa = PBXBuildFile; fileRef = OBJ_29 /* PlacementEvent.swift */; };
 		OBJ_79 /* PlacementRequest.swift in Sources */ = {isa = PBXBuildFile; fileRef = OBJ_30 /* PlacementRequest.swift */; };
@@ -106,6 +109,8 @@
 		OBJ_25 /* URL+Query.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "URL+Query.swift"; sourceTree = "<group>"; };
 		OBJ_26 /* Placement.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Placement.swift; sourceTree = "<group>"; };
 		OBJ_27 /* PlacementContent.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlacementContent.swift; sourceTree = "<group>"; };
+		7B7B20032F0B000100C0FFEE /* DecisionViewSupport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DecisionViewSupport.swift; sourceTree = "<group>"; };
+		7B7B20012F0B000100C0FFEE /* DecisionView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DecisionView.swift; sourceTree = "<group>"; };
 		OBJ_28 /* PlacementDecision.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlacementDecision.swift; sourceTree = "<group>"; };
 		OBJ_29 /* PlacementEvent.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlacementEvent.swift; sourceTree = "<group>"; };
 		OBJ_30 /* PlacementRequest.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlacementRequest.swift; sourceTree = "<group>"; };
@@ -120,6 +125,7 @@
 		OBJ_41 /* FakeKeyStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FakeKeyStore.swift; sourceTree = "<group>"; };
 		OBJ_42 /* LoggerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LoggerTests.swift; sourceTree = "<group>"; };
 		OBJ_43 /* PlacementTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlacementTests.swift; sourceTree = "<group>"; };
+		7B7B20052F0B000100C0FFEE /* DecisionViewTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DecisionViewTests.swift; sourceTree = "<group>"; };
 		OBJ_44 /* UserKeyStoreKeychainTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UserKeyStoreKeychainTests.swift; sourceTree = "<group>"; };
 		OBJ_45 /* XCTestManifests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = XCTestManifests.swift; sourceTree = "<group>"; };
 		OBJ_49 /* docsets */ = {isa = PBXFileReference; lastKnownFileType = text; path = docsets; sourceTree = SOURCE_ROOT; };
@@ -191,6 +197,7 @@
 				OBJ_41 /* FakeKeyStore.swift */,
 				OBJ_42 /* LoggerTests.swift */,
 				OBJ_43 /* PlacementTests.swift */,
+				7B7B20052F0B000100C0FFEE /* DecisionViewTests.swift */,
 				29813B7A260D8313007F2581 /* PlacementRequestTests.swift */,
 				OBJ_44 /* UserKeyStoreKeychainTests.swift */,
 				OBJ_45 /* XCTestManifests.swift */,
@@ -248,6 +255,8 @@
 				OBJ_22 /* Networking */,
 				OBJ_26 /* Placement.swift */,
 				OBJ_27 /* PlacementContent.swift */,
+				7B7B20032F0B000100C0FFEE /* DecisionViewSupport.swift */,
+				7B7B20012F0B000100C0FFEE /* DecisionView.swift */,
 				OBJ_28 /* PlacementDecision.swift */,
 				OBJ_29 /* PlacementEvent.swift */,
 				OBJ_30 /* PlacementRequest.swift */,
@@ -355,6 +364,7 @@
 				29813B7B260D8313007F2581 /* PlacementRequestTests.swift in Sources */,
 				OBJ_106 /* LoggerTests.swift in Sources */,
 				OBJ_107 /* PlacementTests.swift in Sources */,
+				7B7B20062F0B000100C0FFEE /* DecisionViewTests.swift in Sources */,
 				OBJ_108 /* UserKeyStoreKeychainTests.swift in Sources */,
 				OBJ_109 /* XCTestManifests.swift in Sources */,
 			);
@@ -384,6 +394,8 @@
 				OBJ_74 /* URL+Query.swift in Sources */,
 				OBJ_75 /* Placement.swift in Sources */,
 				OBJ_76 /* PlacementContent.swift in Sources */,
+				7B7B20042F0B000100C0FFEE /* DecisionViewSupport.swift in Sources */,
+				7B7B20022F0B000100C0FFEE /* DecisionView.swift in Sources */,
 				OBJ_77 /* PlacementDecision.swift in Sources */,
 				OBJ_78 /* PlacementEvent.swift in Sources */,
 				OBJ_79 /* PlacementRequest.swift in Sources */,
