@@ -1,5 +1,5 @@
 import XCTest
-import AdzerkSDK
+@testable import AdzerkSDK
 
 final class DecisionSDKTests: XCTestCase {
     private let networkId = 9792
@@ -14,7 +14,7 @@ final class DecisionSDKTests: XCTestCase {
         DecisionSDK.defaultSiteId = siteId
         DecisionSDK.logger.level = .debug
         fakeKeyStore = FakeKeyStore()
-        sdk = DecisionSDK(keyStore: fakeKeyStore)
+        sdk = makeStubbedSDK(keyStore: fakeKeyStore)
     }
 
     func testDefaultNetworkId() {
@@ -36,7 +36,7 @@ final class DecisionSDKTests: XCTestCase {
     
     func testCallsBackOnProvidedQueue() {
         let myQueue = DispatchQueue.global(qos: .background)
-        let sdkWithQueue = DecisionSDK(keyStore: fakeKeyStore, queue: myQueue)
+        let sdkWithQueue = makeStubbedSDK(keyStore: fakeKeyStore, queue: myQueue)
         let expectation = self.expectation(description: "API response received")
         sdkWithQueue.request(placement: Placements.standard(divName: "div1", adTypes: [5])) { response in
             XCTAssertFalse(Thread.isMainThread, "Called back on background thread")
@@ -185,7 +185,7 @@ final class DecisionSDKTests: XCTestCase {
     
     func testSavesUserKeyOnPlacementRequest() {
         let fakeKeyStore = FakeKeyStore()
-        let sdk = DecisionSDK(keyStore: fakeKeyStore)
+        let sdk = makeStubbedSDK(keyStore: fakeKeyStore)
         let exp = expectation(description: "API response received")
         let placement = Placements.standard(divName: "div1", adTypes: [5])
         sdk.request(placement: placement) { result in
