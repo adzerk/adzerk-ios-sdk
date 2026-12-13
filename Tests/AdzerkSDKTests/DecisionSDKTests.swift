@@ -36,11 +36,14 @@ final class DecisionSDKTests: XCTestCase {
     }
     
     func testCallsBackOnProvidedQueue() {
-        let myQueue = DispatchQueue.global(qos: .background)
+        // Not a .background queue: on a busy CI machine, its work can wait for seconds and the test times out.
+        let myQueue = DispatchQueue(label: "DecisionSDKTests.callbackQueue")
+        let myQueueKey = DispatchSpecificKey<Void>()
+        myQueue.setSpecific(key: myQueueKey, value: ())
         let sdkWithQueue = makeStubbedSDK(keyStore: fakeKeyStore, queue: myQueue)
         let expectation = self.expectation(description: "API response received")
         sdkWithQueue.request(placement: Placements.standard(divName: "div1", adTypes: [5])) { response in
-            XCTAssertFalse(Thread.isMainThread, "Called back on background thread")
+            XCTAssertNotNil(DispatchQueue.getSpecific(key: myQueueKey), "Did not call back on the provided queue")
             expectation.fulfill()
         }
         waitForExpectations(timeout: 3.0, handler: nil)
