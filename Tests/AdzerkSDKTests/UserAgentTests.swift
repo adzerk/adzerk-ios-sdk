@@ -112,32 +112,26 @@ final class UserAgentTests: XCTestCase {
 
     func testUserAgentForiPhone() {
         XCTAssertEqual(
-            UserAgent.make(platform: .iOS, machine: "iPhone15,2", osVersion: os(18, 5)),
+            UserAgent.make(machine: "iPhone15,2", osVersion: os(18, 5)),
             "Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148")
     }
 
     func testUserAgentForiPad() {
         XCTAssertEqual(
-            UserAgent.make(platform: .iOS, machine: "iPad13,1", osVersion: os(17, 6, 1)),
+            UserAgent.make(machine: "iPad13,1", osVersion: os(17, 6, 1)),
             "Mozilla/5.0 (iPad; CPU OS 17_6_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148")
     }
 
     func testUserAgentForiPodTouch() {
         XCTAssertEqual(
-            UserAgent.make(platform: .iOS, machine: "iPod9,1", osVersion: os(15, 8)),
+            UserAgent.make(machine: "iPod9,1", osVersion: os(15, 8)),
             "Mozilla/5.0 (iPod touch; CPU iPhone OS 15_8 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148")
     }
 
-    func testUserAgentForUnknowniOSDeviceIsiPhone() {
+    func testUserAgentForUnknownDeviceIsiPhone() {
         XCTAssertEqual(
-            UserAgent.make(platform: .iOS, machine: "arm64", osVersion: os(18, 0)),
+            UserAgent.make(machine: "arm64", osVersion: os(18, 0)),
             "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148")
-    }
-
-    func testUserAgentForMac() {
-        XCTAssertEqual(
-            UserAgent.make(platform: .macOS, machine: "arm64", osVersion: os(15, 5)),
-            "Mozilla/5.0 (Macintosh; Intel Mac OS X 15_5) AppleWebKit/605.1.15 (KHTML, like Gecko)")
     }
 
     func testDefaultUserAgentIdentifiesTheCurrentDevice() {
@@ -145,9 +139,7 @@ final class UserAgentTests: XCTestCase {
         let userAgent = DecisionSDK.defaultUserAgent
         XCTAssertTrue(userAgent.hasPrefix("Mozilla/5.0 ("))
         XCTAssertTrue(userAgent.contains("\(version.majorVersion)_\(version.minorVersion)"))
-        #if os(iOS) && !targetEnvironment(macCatalyst)
         XCTAssertTrue(userAgent.contains("iPhone") || userAgent.contains("iPad"))
-        #endif
         XCTAssertEqual(makeSDK().userAgent, userAgent)
     }
 
