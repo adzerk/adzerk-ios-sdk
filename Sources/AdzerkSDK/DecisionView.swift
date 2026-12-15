@@ -43,7 +43,9 @@ public extension DecisionViewDelegate {
 
     The view renders the ad markup in a `WKWebView` that has the size of the creative, so the pixels and scripts
     of the bidder run. It fires the impression URL of the decision one time, when the markup is loaded and the view
-    is in a window and not hidden. When the user taps a link in the ad, the view records the click and opens the target.
+    is in a window and not hidden. A decision that is shown again, in this view or in a different one, records no
+    second impression. When the user taps a link in the ad, the view records the click and opens the target. The
+    view opens `http` and `https` URLs only.
 
     Use of this view is optional. An app that reads the `PlacementDecision` and calls
     `DecisionSDK.recordImpression(pixelURL:)` itself continues to work.
@@ -59,6 +61,7 @@ public final class DecisionView: DecisionViewBase, WKNavigationDelegate, WKUIDel
     private var webView: WKWebView?
     private var impressionGate: ImpressionGate?
     private var creativeSize: CGSize?
+    var tapGate = TapGate()
 
     /// `true` if `show(_:sdk:)` can render the decision: an `rtb` content with HTML markup, an `html` content,
     /// or a content with an `imageUrl`.
@@ -136,6 +139,7 @@ public final class DecisionView: DecisionViewBase, WKNavigationDelegate, WKUIDel
         webView?.removeFromSuperview()
         webView = nil
         impressionGate = nil
+        tapGate.reset()
         decision = nil
         sdk = nil
         creativeSize = nil
@@ -150,6 +154,10 @@ public final class DecisionView: DecisionViewBase, WKNavigationDelegate, WKUIDel
 
     private func recordImpression() {
         guard let sdk = sdk, let impressionUrl = decision?.impressionUrl else {
+            return
+        }
+        // one impression for each decision, also if a reused view shows the decision again
+        guard ImpressionLog.shared.insert(impressionUrl) else {
             return
         }
         sdk.recordImpression(pixelURL: impressionUrl)
@@ -203,8 +211,8 @@ public final class DecisionView: DecisionViewBase, WKNavigationDelegate, WKUIDel
         gate.isLoaded = true
     }
 
-    // The ad document never navigates inside the web view. A link that the user tapped is a click; a navigation
-    // that the user did not start (a redirect from a script) is dropped.
+    // The ad document never navigates inside the web view. A navigation a short time after a touch is a click; a
+    // navigation that the user did not start (a redirect or a click() call from a script) is dropped.
     public func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
         if let targetFrame = navigationAction.targetFrame, !targetFrame.isMainFrame {
             decisionHandler(.allow)
@@ -214,14 +222,13 @@ public final class DecisionView: DecisionViewBase, WKNavigationDelegate, WKUIDel
             decisionHandler(.cancel)
             return
         }
-        if navigationAction.navigationType == .linkActivated {
-            handleClick(url)
-            decisionHandler(.cancel)
+        // the first load of the ad document
+        if navigationAction.navigationType == .other, url == AdMarkup.baseURL || url.absoluteString == "about:blank" {
+            decisionHandler(.allow)
             return
         }
-        // the first load of the ad document
-        let isAdDocument = url == AdMarkup.baseURL || url.absoluteString == "about:blank"
-        decisionHandler(isAdDocument ? .allow : .cancel)
+        handleNavigation(to: url)
+        decisionHandler(.cancel)
     }
 
     // MARK: - WKUIDelegate
@@ -229,28 +236,46 @@ public final class DecisionView: DecisionViewBase, WKNavigationDelegate, WKUIDel
     // A link with target="_blank", or window.open() after a tap
     public func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration, for navigationAction: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
         if let url = navigationAction.request.url {
-            handleClick(url)
+            handleNavigation(to: url)
         }
         return nil
     }
 
     // MARK: - Click
 
-    private func handleClick(_ url: URL) {
-        let click = AdClick(tapped: url, clickUrl: decision?.clickUrl)
+    // A touch on the view. The web view gets the touch as before.
+    #if canImport(UIKit)
+    public override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+        let target = super.hitTest(point, with: event)
+        if target != nil, event?.type == .touches {
+            tapGate.recordTouch()
+        }
+        return target
+    }
+    #else
+    public override func hitTest(_ point: NSPoint) -> NSView? {
+        let target = super.hitTest(point)
+        if target != nil, let type = NSApplication.shared.currentEvent?.type, type == .leftMouseDown || type == .leftMouseUp {
+            tapGate.recordTouch()
+        }
+        return target
+    }
+    #endif
+
+    private func handleNavigation(to url: URL) {
+        guard tapGate.consume(), let click = AdClick(tapped: url, clickUrl: decision?.clickUrl) else {
+            return
+        }
         if let pixelUrl = click.pixelUrl {
             sdk?.firePixel(url: pixelUrl) { _ in }
         }
-        guard let openUrl = click.openUrl else {
-            return
-        }
-        if let delegate = delegate, !delegate.decisionView(self, shouldOpen: openUrl) {
+        if let delegate = delegate, !delegate.decisionView(self, shouldOpen: click.openUrl) {
             return
         }
         #if canImport(UIKit)
-        UIApplication.shared.open(openUrl, options: [:], completionHandler: nil)
+        UIApplication.shared.open(click.openUrl, options: [:], completionHandler: nil)
         #else
-        NSWorkspace.shared.open(openUrl)
+        NSWorkspace.shared.open(click.openUrl)
         #endif
     }
 }

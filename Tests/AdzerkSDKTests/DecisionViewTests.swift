@@ -14,9 +14,11 @@ final class DecisionViewTests: XCTestCase {
     private var template: PlacementDecision!
     private var nativeRtb: PlacementDecision!
     private var inlineRtb: PlacementDecision!
+    private var scriptClick: PlacementDecision!
 
     override func setUp() {
         super.setUp()
+        ImpressionLog.shared.removeAll()
         do {
             let response = try AdzerkJSONDecoder().decode(PlacementResponse.self, from: Data(Self.jsonResponse.utf8))
             rtb = response.decisions["rtb"]?.first
@@ -24,6 +26,7 @@ final class DecisionViewTests: XCTestCase {
             template = response.decisions["template"]?.first
             nativeRtb = response.decisions["nativeRtb"]?.first
             inlineRtb = response.decisions["inlineRtb"]?.first
+            scriptClick = response.decisions["scriptClick"]?.first
         } catch {
             XCTFail("could not decode the fixture: \(error)")
         }
@@ -100,27 +103,67 @@ final class DecisionViewTests: XCTestCase {
         XCTAssertEqual(count, 1)
     }
 
+    func testImpressionLogAcceptsEachUrlOneTime() throws {
+        let log = ImpressionLog(capacity: 2)
+        let first = try XCTUnwrap(URL(string: "https://e-23.adzerk.net/i.gif?e=1"))
+        let second = try XCTUnwrap(URL(string: "https://e-23.adzerk.net/i.gif?e=2"))
+        let third = try XCTUnwrap(URL(string: "https://e-23.adzerk.net/i.gif?e=3"))
+
+        XCTAssertTrue(log.insert(first))
+        XCTAssertFalse(log.insert(first), "the same decision must not record a second impression")
+        XCTAssertTrue(log.insert(second))
+        XCTAssertFalse(log.insert(second))
+
+        // the log keeps the newest URLs only
+        XCTAssertTrue(log.insert(third))
+        XCTAssertTrue(log.insert(first))
+    }
+
     // MARK: - Click
+
+    func testTapGatePermitsOneClickForEachTouch() {
+        var gate = TapGate()
+        XCTAssertFalse(gate.consume(at: 10), "no touch, so a script started the navigation")
+
+        gate.recordTouch(at: 10)
+        XCTAssertTrue(gate.consume(at: 10.2))
+        XCTAssertFalse(gate.consume(at: 10.3), "one touch permits one click")
+    }
+
+    func testTapGateDropsNavigationLongAfterTouch() {
+        var gate = TapGate()
+        gate.recordTouch(at: 10)
+        XCTAssertFalse(gate.consume(at: 10 + TapGate.window + 0.1))
+
+        gate.recordTouch(at: 20)
+        gate.reset()
+        XCTAssertFalse(gate.consume(at: 20.1))
+    }
 
     func testClickOnRtbAdFiresClickUrlAndOpensTheBidderLink() throws {
         let tapped = try XCTUnwrap(URL(string: "https://bidder.example/click?id=1"))
-        let click = AdClick(tapped: tapped, clickUrl: rtb.clickUrl)
+        let click = try XCTUnwrap(AdClick(tapped: tapped, clickUrl: rtb.clickUrl))
         XCTAssertEqual(click.pixelUrl?.absoluteString, "https://e-23.adzerk.net/r?e=rtb")
         XCTAssertEqual(click.openUrl, tapped)
     }
 
     func testClickOnDirectAdOpensClickUrlAndFiresNoPixel() throws {
         let clickUrl = try XCTUnwrap(raw.clickUrl)
-        let click = AdClick(tapped: clickUrl, clickUrl: clickUrl)
+        let click = try XCTUnwrap(AdClick(tapped: clickUrl, clickUrl: clickUrl))
         // the click URL records the click when it is opened; the view does not fire it a second time
         XCTAssertNil(click.pixelUrl)
         XCTAssertEqual(click.openUrl, clickUrl)
     }
 
-    func testClickDoesNotOpenUnsafeUrl() throws {
-        let tapped = try XCTUnwrap(URL(string: "file:///private/var/mobile/secrets.plist"))
-        let click = AdClick(tapped: tapped, clickUrl: rtb.clickUrl)
-        XCTAssertNil(click.openUrl)
+    func testClickOpensHttpAndHttpsOnly() throws {
+        for allowed in ["https://bidder.example/click", "http://bidder.example/click", "HTTPS://bidder.example/click"] {
+            XCTAssertNotNil(AdClick(tapped: try XCTUnwrap(URL(string: allowed)), clickUrl: rtb.clickUrl), allowed)
+        }
+        for dropped in ["tel:+15555550100", "sms:+15555550100", "mailto:someone@example.com", "file:///private/var/mobile/secrets.plist",
+                        "javascript:alert(1)", "data:text/html,x", "about:blank", "blob:https://bidder.example/1",
+                        "itms-apps://apps.apple.com/app/id1", "someapp://open", "bidder.example/click"] {
+            XCTAssertNil(AdClick(tapped: try XCTUnwrap(URL(string: dropped)), clickUrl: rtb.clickUrl), dropped)
+        }
     }
 
     // MARK: - View
@@ -188,6 +231,66 @@ final class DecisionViewTests: XCTestCase {
         _ = window
     }
 
+    func testShowRecordsOneImpressionForDecisionInReusedViews() {
+        let transport = RecordingTransport()
+        let sdk = DecisionSDK(keyStore: FakeKeyStore(), transport: transport)
+
+        // the same decision three times: a view that shows it again, and a second view (a reused cell)
+        var windows: [AnyObject] = []
+        var delegates: [RecordingDelegate] = []
+        let first = DecisionView(frame: CGRect(x: 0, y: 0, width: 320, height: 50))
+        let second = DecisionView(frame: CGRect(x: 0, y: 0, width: 320, height: 50))
+        for view in [first, first, second] {
+            let delegate = RecordingDelegate()
+            delegate.load = expectation(description: "markup loaded")
+            view.delegate = delegate
+            delegates.append(delegate)
+            windows.append(Self.makeWindow(with: view))
+            XCTAssertTrue(view.show(inlineRtb, sdk: sdk))
+            waitForExpectations(timeout: 10, handler: nil)
+        }
+
+        XCTAssertEqual(transport.urls.map { $0.absoluteString }, ["https://e-23.adzerk.net/i.gif?e=inline"])
+        XCTAssertEqual(delegates.map { $0.impressionCount }, [1, 0, 0])
+    }
+
+    func testScriptClickWithoutTouchIsDropped() {
+        let transport = RecordingTransport()
+        let delegate = RecordingDelegate()
+        delegate.load = expectation(description: "markup loaded")
+
+        let view = DecisionView(frame: CGRect(x: 0, y: 0, width: 320, height: 50))
+        view.delegate = delegate
+        let window = Self.makeWindow(with: view)
+
+        // the markup calls click() on its link when it loads
+        XCTAssertTrue(view.show(scriptClick, sdk: DecisionSDK(keyStore: FakeKeyStore(), transport: transport)))
+        waitForExpectations(timeout: 10, handler: nil)
+        RunLoop.main.run(until: Date().addingTimeInterval(1))
+
+        XCTAssertEqual(delegate.openRequests, [], "a click() call from a script is not a click of the user")
+        _ = window
+    }
+
+    func testNavigationAfterTouchIsAClick() {
+        let transport = RecordingTransport()
+        let delegate = RecordingDelegate()
+        delegate.open = expectation(description: "click reported")
+
+        let view = DecisionView(frame: CGRect(x: 0, y: 0, width: 320, height: 50))
+        view.delegate = delegate
+        let window = Self.makeWindow(with: view)
+
+        XCTAssertTrue(view.show(scriptClick, sdk: DecisionSDK(keyStore: FakeKeyStore(), transport: transport)))
+        // the same navigation as in the test above, but a touch came before it
+        view.tapGate.recordTouch()
+        waitForExpectations(timeout: 10, handler: nil)
+        RunLoop.main.run(until: Date().addingTimeInterval(0.5))
+
+        XCTAssertEqual(delegate.openRequests.map { $0.absoluteString }, ["https://e-23.adzerk.net/r?e=script"])
+        _ = window
+    }
+
     private static func makeWindow(with view: DecisionView) -> AnyObject {
         #if canImport(UIKit)
         let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 320, height: 480))
@@ -205,8 +308,10 @@ final class DecisionViewTests: XCTestCase {
     private final class RecordingDelegate: DecisionViewDelegate {
         var load: XCTestExpectation?
         var impression: XCTestExpectation?
+        var open: XCTestExpectation?
         var loadCount = 0
         var impressionCount = 0
+        var openRequests: [URL] = []
 
         func decisionViewDidLoad(_ view: DecisionView) {
             loadCount += 1
@@ -216,6 +321,13 @@ final class DecisionViewTests: XCTestCase {
         func decisionViewDidRecordImpression(_ view: DecisionView) {
             impressionCount += 1
             impression?.fulfill()
+        }
+
+        // The app opens the URL itself, so the test opens no browser.
+        func decisionView(_ view: DecisionView, shouldOpen url: URL) -> Bool {
+            openRequests.append(url)
+            open?.fulfill()
+            return false
         }
     }
 
@@ -322,6 +434,19 @@ final class DecisionViewTests: XCTestCase {
           ],
           "events": [],
           "impressionUrl": "https://e-23.adzerk.net/i.gif?e=inline"
+        },
+        "scriptClick": {
+          "adId": 116, "creativeId": 227, "flightId": 338, "campaignId": 449,
+          "clickUrl": "https://e-23.adzerk.net/r?e=script",
+          "contents": [
+            {
+              "type": "html",
+              "body": "<a id='link' href='https://e-23.adzerk.net/r?e=script'>Weekly deals</a><script>document.getElementById('link').click()</script>",
+              "data": { "height": 50, "width": 320 }
+            }
+          ],
+          "events": [],
+          "impressionUrl": "https://e-23.adzerk.net/i.gif?e=script"
         }
       }
     }

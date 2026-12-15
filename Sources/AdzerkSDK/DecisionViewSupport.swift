@@ -111,26 +111,90 @@ final class ImpressionGate {
     }
 }
 
+/** Remembers the impression URLs that the SDK fired in this process. An impression URL identifies one decision,
+    so a decision that is shown again (for example in a reused table view cell) records one impression only.
+    Use on the main thread.
+ */
+final class ImpressionLog {
+    static let shared = ImpressionLog()
+
+    private let capacity: Int
+    private var urls = Set<URL>()
+    private var order: [URL] = []
+
+    init(capacity: Int = 1000) {
+        self.capacity = capacity
+    }
+
+    /// Adds the URL. Returns `true` the first time for a URL, and `false` if the URL is in the log.
+    func insert(_ url: URL) -> Bool {
+        guard urls.insert(url).inserted else {
+            return false
+        }
+        order.append(url)
+        if order.count > capacity {
+            urls.remove(order.removeFirst())
+        }
+        return true
+    }
+
+    func removeAll() {
+        urls.removeAll()
+        order.removeAll()
+    }
+}
+
+/** Decides if a navigation in the ad document comes from the user. A script in the markup can activate a link
+    without a touch, and the web view reports that as an activated link too. A navigation counts as a click only
+    if a touch on the view came a short time before it, and each touch permits one click.
+ */
+struct TapGate {
+    /// The longest time between a touch and the navigation that it starts
+    static let window: TimeInterval = 3
+
+    private var lastTouch: TimeInterval?
+
+    mutating func recordTouch(at time: TimeInterval = ProcessInfo.processInfo.systemUptime) {
+        lastTouch = time
+    }
+
+    /// Returns `true` if a touch permits a click now. The touch is then used.
+    mutating func consume(at time: TimeInterval = ProcessInfo.processInfo.systemUptime) -> Bool {
+        guard let touch = lastTouch else {
+            return false
+        }
+        lastTouch = nil
+        return time >= touch && time - touch <= Self.window
+    }
+
+    mutating func reset() {
+        lastTouch = nil
+    }
+}
+
 /// What `DecisionView` does when the user taps a link in the ad.
 struct AdClick: Equatable {
+    /// The schemes that the view opens. All other schemes (for example `tel`, `sms`, `file`, custom app schemes)
+    /// are dropped.
+    static let allowedSchemes: Set<String> = ["http", "https"]
+
     /// The click URL of the decision, if the view must fire it. `nil` if the opened URL records the click itself.
     let pixelUrl: URL?
 
-    /// The URL to open. `nil` if the scheme is not safe to open.
-    let openUrl: URL?
+    /// The URL to open
+    let openUrl: URL
 
-    /** The click URL of a direct ad records the click when it is opened. The markup of a bidder links to the
+    /** Returns `nil` if the scheme of the URL is not in `allowedSchemes`. The view then opens nothing and
+        records no click.
+
+        The click URL of a direct ad records the click when it is opened. The markup of a bidder links to the
         target of the bidder, so the click URL is fired separately.
      */
-    init(tapped url: URL, clickUrl: URL?) {
-        pixelUrl = (clickUrl != nil && clickUrl != url) ? clickUrl : nil
-        openUrl = Self.isSafeToOpen(url) ? url : nil
-    }
-
-    private static func isSafeToOpen(_ url: URL) -> Bool {
-        guard let scheme = url.scheme?.lowercased() else {
-            return false
+    init?(tapped url: URL, clickUrl: URL?) {
+        guard let scheme = url.scheme?.lowercased(), Self.allowedSchemes.contains(scheme) else {
+            return nil
         }
-        return !["file", "javascript", "data", "about", "blob"].contains(scheme)
+        pixelUrl = (clickUrl != nil && clickUrl != url) ? clickUrl : nil
+        openUrl = url
     }
 }
