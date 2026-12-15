@@ -121,21 +121,21 @@ final class DecisionViewTests: XCTestCase {
 
     // MARK: - Click
 
-    func testTapGatePermitsOneClickForEachTouch() {
+    func testTapGatePermitsOneClickForEachTap() {
         var gate = TapGate()
-        XCTAssertFalse(gate.consume(at: 10), "no touch, so a script started the navigation")
+        XCTAssertFalse(gate.consume(at: 10), "no tap, so a script started the navigation")
 
-        gate.recordTouch(at: 10)
+        gate.recordTap(at: 10)
         XCTAssertTrue(gate.consume(at: 10.2))
-        XCTAssertFalse(gate.consume(at: 10.3), "one touch permits one click")
+        XCTAssertFalse(gate.consume(at: 10.3), "one tap permits one click")
     }
 
-    func testTapGateDropsNavigationLongAfterTouch() {
+    func testTapGateDropsNavigationLongAfterTap() {
         var gate = TapGate()
-        gate.recordTouch(at: 10)
+        gate.recordTap(at: 10)
         XCTAssertFalse(gate.consume(at: 10 + TapGate.window + 0.1))
 
-        gate.recordTouch(at: 20)
+        gate.recordTap(at: 20)
         gate.reset()
         XCTAssertFalse(gate.consume(at: 20.1))
     }
@@ -254,7 +254,7 @@ final class DecisionViewTests: XCTestCase {
         XCTAssertEqual(delegates.map { $0.impressionCount }, [1, 0, 0])
     }
 
-    func testScriptClickWithoutTouchIsDropped() {
+    func testScriptClickWithoutTapIsDropped() {
         let transport = RecordingTransport()
         let delegate = RecordingDelegate()
         delegate.load = expectation(description: "markup loaded")
@@ -272,7 +272,45 @@ final class DecisionViewTests: XCTestCase {
         _ = window
     }
 
-    func testNavigationAfterTouchIsAClick() {
+    #if canImport(UIKit)
+
+    // UIKit hit-tests the view when a finger goes down, also if the touch then scrolls the page.
+    func testScriptClickAfterTouchDownIsDropped() {
+        final class TouchEvent: UIEvent {
+            override var type: UIEvent.EventType { .touches }
+        }
+        let transport = RecordingTransport()
+        let delegate = RecordingDelegate()
+        delegate.load = expectation(description: "markup loaded")
+
+        let view = DecisionView(frame: CGRect(x: 0, y: 0, width: 320, height: 50))
+        view.delegate = delegate
+        let window = Self.makeWindow(with: view)
+
+        XCTAssertTrue(view.show(scriptClick, sdk: DecisionSDK(keyStore: FakeKeyStore(), transport: transport)))
+        XCTAssertNotNil(view.hitTest(CGPoint(x: 10, y: 10), with: TouchEvent()))
+        waitForExpectations(timeout: 10, handler: nil)
+        RunLoop.main.run(until: Date().addingTimeInterval(1))
+
+        XCTAssertEqual(delegate.openRequests, [], "a touch is not a tap")
+        _ = window
+    }
+
+    func testTapRecognizerIsAddedOnceAndDoesNotCancelTouches() throws {
+        let sdk = DecisionSDK(keyStore: FakeKeyStore(), transport: RecordingTransport())
+        let view = DecisionView(frame: CGRect(x: 0, y: 0, width: 320, height: 50))
+        view.show(inlineRtb, sdk: sdk)
+        view.show(inlineRtb, sdk: sdk)
+
+        let recognizers = try XCTUnwrap(view.gestureRecognizers)
+        XCTAssertEqual(recognizers.count, 1)
+        let recognizer = try XCTUnwrap(recognizers.first as? UITapGestureRecognizer)
+        XCTAssertFalse(recognizer.cancelsTouchesInView, "the web view must get the touches")
+    }
+
+    #endif
+
+    func testNavigationAfterTapIsAClick() {
         let transport = RecordingTransport()
         let delegate = RecordingDelegate()
         delegate.open = expectation(description: "click reported")
@@ -282,8 +320,8 @@ final class DecisionViewTests: XCTestCase {
         let window = Self.makeWindow(with: view)
 
         XCTAssertTrue(view.show(scriptClick, sdk: DecisionSDK(keyStore: FakeKeyStore(), transport: transport)))
-        // the same navigation as in the test above, but a touch came before it
-        view.tapGate.recordTouch()
+        // the same navigation as in the test above, but a tap came before it
+        view.tapGate.recordTap()
         waitForExpectations(timeout: 10, handler: nil)
         RunLoop.main.run(until: Date().addingTimeInterval(0.5))
 

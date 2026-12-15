@@ -227,7 +227,7 @@ client.request(placement: p) { result in
 - For a direct ad, it loads the `body` of an `html` content, or the `imageUrl` of any other content as an image that links to the click URL. It returns `false` for a decision that has none of these, for an `rtb` body that is JSON (native ad), and for VAST.
 - It fires the impression URL one time for each decision, when the markup is loaded and the view is in a window and not hidden. A decision that is shown again, for example in a reused table view cell, records no second impression. Do not call `recordImpression(pixelURL:)` for a decision that the view shows.
 - When the user taps a link in the ad, it records the click and opens the target. For an `rtb` ad it fires the click URL of the decision and opens the link from the markup. For a direct ad it opens the click URL, which records the click and redirects to the target.
-- A navigation counts as a click only if a touch on the view came a short time before it. A script in the markup cannot open a URL or record a click without a touch.
+- A navigation counts as a click only if a tap on the view came a short time before it. A script in the markup cannot open a URL or record a click without a tap. A touch that scrolls the page is not a tap.
 - The view opens `http` and `https` URLs only. It drops all other schemes (for example `tel`, `sms`, and custom app schemes) and records no click for them.
 
 To get the events, or to open the click target in the app, set a `DecisionViewDelegate`. All methods are optional:

@@ -10,6 +10,7 @@ import WebKit
 
 #if canImport(UIKit)
 import UIKit
+import UIKit.UIGestureRecognizerSubclass
 public typealias DecisionViewBase = UIView
 #else
 import AppKit
@@ -107,6 +108,9 @@ public final class DecisionView: DecisionViewBase, WKNavigationDelegate, WKUIDel
         webView.scrollView.bounces = false
         #endif
         addSubview(webView)
+        #if canImport(UIKit)
+        addGestureRecognizer(tapRecognizer)
+        #endif
 
         if let width = markup.width, let height = markup.height {
             creativeSize = CGSize(width: width, height: height)
@@ -211,7 +215,7 @@ public final class DecisionView: DecisionViewBase, WKNavigationDelegate, WKUIDel
         gate.isLoaded = true
     }
 
-    // The ad document never navigates inside the web view. A navigation a short time after a touch is a click; a
+    // The ad document never navigates inside the web view. A navigation a short time after a tap is a click; a
     // navigation that the user did not start (a redirect or a click() call from a script) is dropped.
     public func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
         if let targetFrame = navigationAction.targetFrame, !targetFrame.isMainFrame {
@@ -243,20 +247,19 @@ public final class DecisionView: DecisionViewBase, WKNavigationDelegate, WKUIDel
 
     // MARK: - Click
 
-    // A touch on the view. The web view gets the touch as before.
+    // A tap on the view. The web view gets the touches as before.
     #if canImport(UIKit)
-    public override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
-        let target = super.hitTest(point, with: event)
-        if target != nil, event?.type == .touches {
-            tapGate.recordTouch()
-        }
-        return target
+    // Not hitTest(_:with:): it is called when a finger goes down, so also for a touch that scrolls the page.
+    private lazy var tapRecognizer = PassiveTapRecognizer(target: self, action: #selector(recordTap))
+
+    @objc private func recordTap() {
+        tapGate.recordTap()
     }
     #else
     public override func hitTest(_ point: NSPoint) -> NSView? {
         let target = super.hitTest(point)
         if target != nil, let type = NSApplication.shared.currentEvent?.type, type == .leftMouseDown || type == .leftMouseUp {
-            tapGate.recordTouch()
+            tapGate.recordTap()
         }
         return target
     }
@@ -279,5 +282,20 @@ public final class DecisionView: DecisionViewBase, WKNavigationDelegate, WKUIDel
         #endif
     }
 }
+
+#if canImport(UIKit)
+/// Recognizes a tap together with all other gesture recognizers. It does not stop the recognizers of the web view
+/// or of the app, they do not stop it, and the web view gets all touches.
+private final class PassiveTapRecognizer: UITapGestureRecognizer {
+    override init(target: Any?, action: Selector?) {
+        super.init(target: target, action: action)
+        cancelsTouchesInView = false
+        delaysTouchesEnded = false
+    }
+
+    override func canPrevent(_ preventedGestureRecognizer: UIGestureRecognizer) -> Bool { false }
+    override func canBePrevented(by preventingGestureRecognizer: UIGestureRecognizer) -> Bool { false }
+}
+#endif
 
 #endif
