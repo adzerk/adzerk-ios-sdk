@@ -1,11 +1,23 @@
 name: CI
 
-on: [push, workflow_dispatch]
+on:
+  push:
+    branches: [master]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   package:
     name: Swift package
-    runs-on: macos-latest
+    # A fixed image, not macos-latest: a new default Xcode must not change the build without a change here.
+    runs-on: macos-26
     steps:
     - uses: actions/checkout@v4
 
@@ -22,14 +34,33 @@ jobs:
 
   xcode-project:
     name: Xcode project (iOS Simulator)
-    runs-on: macos-latest
+    runs-on: macos-26
     steps:
     - uses: actions/checkout@v4
 
-    - name: Build
+    - name: Show tool versions
+      run: xcodebuild -version
+
+    # Any available iPhone simulator. A fixed device name breaks when the image changes its simulators.
+    - name: Pick a simulator
+      id: simulator
       run: |
-        xcodebuild build \
+        udid=$(xcrun simctl list devices available --json \
+          | jq -r '[.devices | to_entries[] | select(.key | contains("iOS")) | .value[] | select(.name | startswith("iPhone"))] | first | .udid // empty')
+        if [ -z "$udid" ]; then
+          echo "::error::No iPhone simulator is available"
+          xcrun simctl list devices available
+          exit 1
+        fi
+        xcrun simctl list devices available | grep "$udid"
+        echo "udid=$udid" >> "$GITHUB_OUTPUT"
+
+    # `test` builds the test target too, so a mistake in project.pbxproj for a test file fails here.
+    # On iOS it runs the code that `swift test` on macOS does not compile.
+    - name: Test
+      run: |
+        xcodebuild test \
           -project AdzerkSDK.xcodeproj \
           -scheme AdzerkSDK-Package \
-          -destination 'generic/platform=iOS Simulator' \
+          -destination "id=${{ steps.simulator.outputs.udid }}" \
           CODE_SIGNING_ALLOWED=NO
