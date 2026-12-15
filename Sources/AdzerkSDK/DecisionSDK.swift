@@ -18,6 +18,12 @@ public class DecisionSDK {
     
     public static var logger = Logger()
     
+    /** The `User-Agent` header value that the SDK sends when no custom value is passed to `init`.
+     It identifies the device and the OS version, in the same shape as the User-Agent of a web view on the device.
+     For example: `Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148`
+     */
+    public static let defaultUserAgent: String = UserAgent.current
+    
     /** The base URL template to use for API requests. {subdomain} must be replaced in this template string before use. */
     private static let AdzerkHostnameTemplate = "{subdomain}.adzerk.net"
     
@@ -52,30 +58,87 @@ public class DecisionSDK {
     private let queue: DispatchQueue
     private let requestTimeout: TimeInterval
     private let decoder = AdzerkJSONDecoder()
+    private let sessionConfiguration: URLSessionConfiguration
     
-    private static var sessionConfiguration: URLSessionConfiguration {
-        let config = URLSessionConfiguration.default
-        config.httpAdditionalHeaders = ["X-Adzerk-Sdk-Version" : "adzerk-decision-sdk-ios:\(Self.SDKVersion)"]
-        return config
+    /** The `User-Agent` header value that this instance sends with each request. The SDK sets it on each
+     request, so a custom `Transport` receives requests that already have it.
+     */
+    public let userAgent: String
+    
+    /** Returns the header value to send for a custom value. `URLSession` drops a header value that has a line
+     break and does not send non-ASCII characters correctly, so only tab and printable ASCII characters are kept.
+     A nil value, or a value that is empty after this, selects the default.
+     */
+    static func resolve(userAgent: String?) -> String {
+        guard let userAgent = userAgent else {
+            return defaultUserAgent
+        }
+        let permitted = userAgent.unicodeScalars.filter { $0.value == 0x09 || (0x20...0x7e).contains($0.value) }
+        let custom = String(String.UnicodeScalarView(permitted)).trimmingCharacters(in: .whitespaces)
+        if custom.isEmpty {
+            return defaultUserAgent
+        }
+        if custom != userAgent {
+            logger.log(.warning, message: "The custom User-Agent has characters that are not permitted in a header value. They were removed.")
+        }
+        return custom
     }
     
     /** Initializes a new instance of `AdzerkSDK`
      Parameters:
      - keyStore: The object that will store user keys. Defaults to a Keychain-based store.
+     - transport: The object that sends requests. Defaults to a `URLSession`-based transport. The SDK sets
+       `User-Agent` on each request before it gives the request to the transport. The `firePixel` requests do
+       not go through the transport and have the same `User-Agent`.
      - queue: The queue that all callbacks will be dispatched on. Defaults to `DispatchQueue.main`.
+     - userAgent: The `User-Agent` header value to send with each request. Defaults to `DecisionSDK.defaultUserAgent`,
+       which identifies the device and the OS version. Characters that are not permitted in a header value
+       (control and non-ASCII characters) are removed.
      */
-    public init(
+    public convenience init(
         keyStore: UserKeyStore = UserKeyStoreKeychain(),
         transport: Transport? = nil,
         queue: DispatchQueue = .main,
-        requestTimeout: TimeInterval = 30
+        requestTimeout: TimeInterval = 30,
+        userAgent: String? = nil
     ) {
+        self.init(
+            keyStore: keyStore,
+            transport: transport,
+            queue: queue,
+            requestTimeout: requestTimeout,
+            userAgent: userAgent,
+            baseConfiguration: .default)
+    }
+    
+    /// Lets tests supply the base session configuration, for example to add a stub `URLProtocol`.
+    init(
+        keyStore: UserKeyStore,
+        transport: Transport?,
+        queue: DispatchQueue,
+        requestTimeout: TimeInterval,
+        userAgent: String?,
+        baseConfiguration: URLSessionConfiguration
+    ) {
+        let userAgent = Self.resolve(userAgent: userAgent)
+        self.userAgent = userAgent
+        
+        // Use a copy, so that the configuration of the caller does not change.
+        let configuration = (baseConfiguration.copy() as? URLSessionConfiguration) ?? baseConfiguration
+        var headers = configuration.httpAdditionalHeaders ?? [:]
+        headers["X-Adzerk-Sdk-Version"] = "adzerk-decision-sdk-ios:\(Self.SDKVersion)"
+        headers["User-Agent"] = userAgent
+        configuration.httpAdditionalHeaders = headers
+        self.sessionConfiguration = configuration
+        
         self.keyStore = keyStore
         self.queue = queue
-        let session = URLSession(configuration: Self.sessionConfiguration)
+        let session = URLSession(configuration: configuration)
         self.session = session
         self.requestTimeout = requestTimeout
-        self.transport = transport ?? NetworkTransport(session: session, logger: Self.logger, callbackQueue: queue)
+        self.transport = UserAgentTransport(
+            base: transport ?? NetworkTransport(session: session, logger: Self.logger, callbackQueue: queue),
+            userAgent: userAgent)
     }
     
     public func request<P: Placement>(placement: P, options: PlacementRequest<P>.Options? = nil, completion: @escaping (Result<PlacementResponse, AdzerkError>) -> Void) {
@@ -139,7 +202,7 @@ public class DecisionSDK {
         }
         let urlRequest = URLRequest(url: url)
         let sessionDelegate = NoRedirectSessionDelegate()
-        let session = URLSession(configuration: Self.sessionConfiguration, delegate: sessionDelegate, delegateQueue: nil)
+        let session = URLSession(configuration: sessionConfiguration, delegate: sessionDelegate, delegateQueue: nil)
         let task = session.dataTask(with: urlRequest) { (data, response, error) in
             if let error = error {
                 callbackQueue.async {
@@ -233,7 +296,7 @@ extension DecisionSDK {
         }
         let urlRequest = URLRequest(url: url)
         let sessionDelegate = NoRedirectSessionDelegate()
-        let session = URLSession(configuration: Self.sessionConfiguration, delegate: sessionDelegate, delegateQueue: nil)
+        let session = URLSession(configuration: sessionConfiguration, delegate: sessionDelegate, delegateQueue: nil)
         do {
             let (_, response) = try await session.data(for: urlRequest)
             guard let http = response as? HTTPURLResponse else {
@@ -250,3 +313,41 @@ extension DecisionSDK {
 }
 
 #endif
+
+/// Sets the `User-Agent` header on each request, then gives the request to the wrapped transport.
+/// This keeps one source for the value, for the default transport and for a custom one.
+struct UserAgentTransport: Transport {
+    let base: Transport
+    let userAgent: String
+
+    var timeout: TimeInterval { base.timeout }
+    var callbackQueue: DispatchQueue { base.callbackQueue }
+
+    private func prepare(_ request: URLRequest) -> URLRequest {
+        var request = request
+        request.setValue(userAgent, forHTTPHeaderField: "User-Agent")
+        return request
+    }
+
+    func send(_ request: URLRequest, completion: @escaping (Result<Data, AdzerkError>) -> Void) {
+        base.send(prepare(request), completion: completion)
+    }
+
+    func send<T>(_ request: URLRequest, decode: @escaping (Data) throws -> T, completion: @escaping (Result<T, AdzerkError>) -> Void) {
+        base.send(prepare(request), decode: decode, completion: completion)
+    }
+
+    #if swift(>=5.5)
+
+    @available(macOS 12.0, iOS 15.0, watchOS 8.0, tvOS 15.0, *)
+    func send(_ request: URLRequest) async -> Result<Data, AdzerkError> {
+        await base.send(prepare(request))
+    }
+
+    @available(macOS 12.0, iOS 15.0, watchOS 8.0, tvOS 15.0, *)
+    func send<T>(_ request: URLRequest, decode: @escaping (Data) throws -> T) async -> Result<T, AdzerkError> {
+        await base.send(prepare(request), decode: decode)
+    }
+
+    #endif
+}

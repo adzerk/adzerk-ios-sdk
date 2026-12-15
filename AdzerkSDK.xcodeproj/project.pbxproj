@@ -33,6 +33,8 @@
 		OBJ_106 /* LoggerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = OBJ_42 /* LoggerTests.swift */; };
 		OBJ_107 /* PlacementTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = OBJ_43 /* PlacementTests.swift */; };
 		OBJ_108 /* UserKeyStoreKeychainTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = OBJ_44 /* UserKeyStoreKeychainTests.swift */; };
+		7A5E10022F0A000100C0FFEE /* UserAgent.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A5E10012F0A000100C0FFEE /* UserAgent.swift */; };
+		7A5E10042F0A000100C0FFEE /* UserAgentTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A5E10032F0A000100C0FFEE /* UserAgentTests.swift */; };
 		OBJ_109 /* XCTestManifests.swift in Sources */ = {isa = PBXBuildFile; fileRef = OBJ_45 /* XCTestManifests.swift */; };
 		OBJ_111 /* AdzerkSDK.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = "AdzerkSDK::AdzerkSDK::Product" /* AdzerkSDK.framework */; };
 		OBJ_60 /* AdzerkError.swift in Sources */ = {isa = PBXBuildFile; fileRef = OBJ_9 /* AdzerkError.swift */; };
@@ -121,6 +123,8 @@
 		OBJ_42 /* LoggerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LoggerTests.swift; sourceTree = "<group>"; };
 		OBJ_43 /* PlacementTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlacementTests.swift; sourceTree = "<group>"; };
 		OBJ_44 /* UserKeyStoreKeychainTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UserKeyStoreKeychainTests.swift; sourceTree = "<group>"; };
+		7A5E10012F0A000100C0FFEE /* UserAgent.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UserAgent.swift; sourceTree = "<group>"; };
+		7A5E10032F0A000100C0FFEE /* UserAgentTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UserAgentTests.swift; sourceTree = "<group>"; };
 		OBJ_45 /* XCTestManifests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = XCTestManifests.swift; sourceTree = "<group>"; };
 		OBJ_49 /* docsets */ = {isa = PBXFileReference; lastKnownFileType = text; path = docsets; sourceTree = SOURCE_ROOT; };
 		OBJ_50 /* LICENSE */ = {isa = PBXFileReference; lastKnownFileType = text; path = LICENSE; sourceTree = "<group>"; };
@@ -192,6 +196,7 @@
 				OBJ_42 /* LoggerTests.swift */,
 				OBJ_43 /* PlacementTests.swift */,
 				29813B7A260D8313007F2581 /* PlacementRequestTests.swift */,
+				7A5E10032F0A000100C0FFEE /* UserAgentTests.swift */,
 				OBJ_44 /* UserKeyStoreKeychainTests.swift */,
 				OBJ_45 /* XCTestManifests.swift */,
 				2955DB86261946690005D614 /* XCAssert+Adzerk.swift */,
@@ -254,6 +259,7 @@
 				OBJ_31 /* PlacementResponse.swift */,
 				29220ACB26824D2D00AD9C47 /* FirePixelResponse.swift */,
 				OBJ_32 /* User.swift */,
+				7A5E10012F0A000100C0FFEE /* UserAgent.swift */,
 				OBJ_33 /* UserDB.swift */,
 				OBJ_34 /* UserIdentifier.swift */,
 				OBJ_35 /* UserKeyStore.swift */,
@@ -355,6 +361,7 @@
 				29813B7B260D8313007F2581 /* PlacementRequestTests.swift in Sources */,
 				OBJ_106 /* LoggerTests.swift in Sources */,
 				OBJ_107 /* PlacementTests.swift in Sources */,
+				7A5E10042F0A000100C0FFEE /* UserAgentTests.swift in Sources */,
 				OBJ_108 /* UserKeyStoreKeychainTests.swift in Sources */,
 				OBJ_109 /* XCTestManifests.swift in Sources */,
 			);
@@ -381,6 +388,7 @@
 				OBJ_71 /* Logger.swift in Sources */,
 				OBJ_72 /* NetworkTransport.swift in Sources */,
 				OBJ_73 /* Transport.swift in Sources */,
+				7A5E10022F0A000100C0FFEE /* UserAgent.swift in Sources */,
 				OBJ_74 /* URL+Query.swift in Sources */,
 				OBJ_75 /* Placement.swift in Sources */,
 				OBJ_76 /* PlacementContent.swift in Sources */,
