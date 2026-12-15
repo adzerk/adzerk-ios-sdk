@@ -1,5 +1,5 @@
 import XCTest
-import AdzerkSDK
+@testable import AdzerkSDK
 
 final class DecisionSDKTests: XCTestCase {
     private let networkId = 9792
@@ -14,7 +14,8 @@ final class DecisionSDKTests: XCTestCase {
         DecisionSDK.defaultSiteId = siteId
         DecisionSDK.logger.level = .debug
         fakeKeyStore = FakeKeyStore()
-        sdk = DecisionSDK(keyStore: fakeKeyStore)
+        StubAPIURLProtocol.reset()
+        sdk = makeStubbedSDK(keyStore: fakeKeyStore)
     }
 
     func testDefaultNetworkId() {
@@ -35,11 +36,14 @@ final class DecisionSDKTests: XCTestCase {
     }
     
     func testCallsBackOnProvidedQueue() {
-        let myQueue = DispatchQueue.global(qos: .background)
-        let sdkWithQueue = DecisionSDK(keyStore: fakeKeyStore, queue: myQueue)
+        // Not a .background queue: on a busy CI machine, its work can wait for seconds and the test times out.
+        let myQueue = DispatchQueue(label: "DecisionSDKTests.callbackQueue")
+        let myQueueKey = DispatchSpecificKey<Void>()
+        myQueue.setSpecific(key: myQueueKey, value: ())
+        let sdkWithQueue = makeStubbedSDK(keyStore: fakeKeyStore, queue: myQueue)
         let expectation = self.expectation(description: "API response received")
         sdkWithQueue.request(placement: Placements.standard(divName: "div1", adTypes: [5])) { response in
-            XCTAssertFalse(Thread.isMainThread, "Called back on background thread")
+            XCTAssertNotNil(DispatchQueue.getSpecific(key: myQueueKey), "Did not call back on the provided queue")
             expectation.fulfill()
         }
         waitForExpectations(timeout: 3.0, handler: nil)
@@ -51,7 +55,7 @@ final class DecisionSDKTests: XCTestCase {
         waitForExpectations(timeout: 3.0, handler: nil)
     }
     
-    func testCanRequestCustomPlacementWithCustomProperties() {
+    func testCanRequestCustomPlacementWithCustomProperties() throws {
         let placement = Placements.custom(divName: "div1", adTypes: [5])
         placement.flightId = 699801
         placement.zoneIds = [136961]
@@ -94,6 +98,14 @@ final class DecisionSDKTests: XCTestCase {
         })
         
         waitForExpectations(timeout: 3.0, handler: nil)
+        
+        let sent = try StubAPIURLProtocol.sentPlacement()
+        XCTAssertEqual(sent["flightId"] as? Int, 699801)
+        XCTAssertEqual(sent["zoneIds"] as? [Int], [136961])
+        let properties = try XCTUnwrap(sent["properties"] as? [String: Any])
+        XCTAssertEqual(properties["custom_key"] as? String, "custom_value")
+        XCTAssertEqual(properties["foos"] as? [String], ["bar", "baz", "quux"])
+        XCTAssertEqual(properties["minions"] as? [String: Int], ["stuart": 12, "kevin": 13, "bob": 18])
     }
     
     func testRequestMultiplePlacementsReturnsDecisionsForEach() {
@@ -113,7 +125,7 @@ final class DecisionSDKTests: XCTestCase {
         waitForExpectations(timeout: 5, handler: nil)
     }
     
-    func testRequestPlacementsWithOptions() {
+    func testRequestPlacementsWithOptions() throws {
         let placement = Placements.custom(divName: "div1", adTypes: [5])
         placement.adId = 1
         placement.campaignId = 1
@@ -129,10 +141,22 @@ final class DecisionSDKTests: XCTestCase {
         
         let exp = expectation(description: "API response received")
         sdk.request(placement: placement, options: options, completion: completionExtractingSuccessfulValue(expectation: exp, validationHandler: { response in
-            XCTAssertNotNil(response.decisions.keys.contains("div1"))
+            XCTAssertNotNil(response.decisions["div1"])
         }))
         
         waitForExpectations(timeout: 5, handler: nil)
+        
+        let body = try StubAPIURLProtocol.sentDecisionRequest()
+        XCTAssertEqual(body["keywords"] as? [String], ["cheese", "apples", "wine"])
+        XCTAssertEqual(body["blockedCreatives"] as? [Int], [1, 2, 3])
+        XCTAssertEqual(body["flightViewTimes"] as? [String: [Int]], ["1234": [1512512, 1241212]])
+        XCTAssertEqual((body["consent"] as? [String: Any])?["gdpr"] as? Bool, true)
+        let sent = try StubAPIURLProtocol.sentPlacement()
+        XCTAssertEqual(sent["adId"] as? Int, 1)
+        XCTAssertEqual(sent["campaignId"] as? Int, 1)
+        XCTAssertEqual(sent["flightId"] as? Int, 1)
+        XCTAssertEqual(sent["eventIds"] as? [Int], [123])
+        XCTAssertEqual((sent["properties"] as? [String: Any])?["key"] as? String, "val")
     }
     
     func testCanReadUser() {
@@ -156,7 +180,7 @@ final class DecisionSDKTests: XCTestCase {
         waitForExpectations(timeout: 5, handler: nil)
     }
     
-    func testCanPostUserProperties() {
+    func testCanPostUserProperties() throws {
         let userKey = "ue1-e397eb5990"
         fakeKeyStore.save(userKey: userKey)
         let exp = expectation(description: "API Response Received")
@@ -170,9 +194,13 @@ final class DecisionSDKTests: XCTestCase {
             result.getOrFail()
         }
         waitForExpectations(timeout: 5, handler: nil)
+        
+        let sent = try StubAPIURLProtocol.sentUserDBRequest("POST", "custom")
+        XCTAssertEqual(sent.query["userKey"], userKey)
+        XCTAssertEqual(sent.json?["favoriteFoods"] as? [String], ["apple", "banana"])
     }
     
-    func testCanOptOut() {
+    func testCanOptOut() throws {
         let userKey = UUID().uuidString
         fakeKeyStore.save(userKey: userKey)
         let exp = expectation(description: "API Response Received")
@@ -181,11 +209,13 @@ final class DecisionSDKTests: XCTestCase {
             result.getOrFail()
         }
         waitForExpectations(timeout: 5, handler: nil)
+        
+        XCTAssertEqual(try StubAPIURLProtocol.sentUserDBRequest("GET", "optOut/i.gif").query["userKey"], userKey)
     }
     
     func testSavesUserKeyOnPlacementRequest() {
         let fakeKeyStore = FakeKeyStore()
-        let sdk = DecisionSDK(keyStore: fakeKeyStore)
+        let sdk = makeStubbedSDK(keyStore: fakeKeyStore)
         let exp = expectation(description: "API response received")
         let placement = Placements.standard(divName: "div1", adTypes: [5])
         sdk.request(placement: placement) { result in
@@ -208,7 +238,7 @@ final class DecisionSDKTests: XCTestCase {
         waitForExpectations(timeout: 3.0, handler: nil)
     }
     
-    func testCanAddUserInterest() {
+    func testCanAddUserInterest() throws {
         let userKey = "ue1-e397eb5990"
         fakeKeyStore.save(userKey: userKey)
         
@@ -218,9 +248,13 @@ final class DecisionSDKTests: XCTestCase {
             result.getOrFail()
         }
         waitForExpectations(timeout: 5, handler: nil)
+        
+        let sent = try StubAPIURLProtocol.sentUserDBRequest("GET", "interest/i.gif")
+        XCTAssertEqual(sent.query["interest"], "cats")
+        XCTAssertEqual(sent.query["userKey"], userKey)
     }
     
-    func testCanRetargetUser() {
+    func testCanRetargetUser() throws {
         let userKey = "ue1-e397eb5990"
         fakeKeyStore.save(userKey: userKey)
         
@@ -230,9 +264,11 @@ final class DecisionSDKTests: XCTestCase {
             result.getOrFail()
         }
         waitForExpectations(timeout: 5, handler: nil)
+        
+        XCTAssertEqual(try StubAPIURLProtocol.sentUserDBRequest("GET", "rt/1/1/i.gif").query["userKey"], userKey)
     }
     
-    func testSimpleFirePixel() {
+    func testSimpleFirePixel() throws {
         let placement = Placements.standard(divName: "div1", adTypes: [4, 5], count: 3)
         let exp = expectation(description: "API Response Received")
         sdk.request(placement: placement) { [unowned self] result in
@@ -252,6 +288,11 @@ final class DecisionSDKTests: XCTestCase {
             }
         }
         waitForExpectations(timeout: 30.0, handler: nil)
+        
+        // The 302 shows that the SDK did not follow the redirect. See StubAPITests.
+        let sent = try XCTUnwrap(StubAPIURLProtocol.lastRequest("GET", "/r"))
+        XCTAssertEqual(sent.query["additional"], "1.25")
+        XCTAssertNil(StubAPIURLProtocol.requests.first { $0.url.host == StubAPIURLProtocol.clickTarget.host })
     }
 
     // Assert that the API response is called and returns .Success

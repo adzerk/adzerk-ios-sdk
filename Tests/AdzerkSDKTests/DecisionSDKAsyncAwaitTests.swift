@@ -1,5 +1,5 @@
 import XCTest
-import AdzerkSDK
+@testable import AdzerkSDK
 
 #if swift(>=5.5)
 
@@ -17,7 +17,8 @@ final class DecisionSDKAsyncAwaitTests: XCTestCase {
         DecisionSDK.defaultSiteId = siteId
         DecisionSDK.logger.level = .debug
         fakeKeyStore = FakeKeyStore()
-        sdk = DecisionSDK(keyStore: fakeKeyStore)
+        StubAPIURLProtocol.reset()
+        sdk = makeStubbedSDK(keyStore: fakeKeyStore)
     }
 
     func testDefaultNetworkId() {
@@ -36,7 +37,7 @@ final class DecisionSDKAsyncAwaitTests: XCTestCase {
         }
     }
     
-    func testCanRequestCustomPlacementWithCustomProperties() async {
+    func testCanRequestCustomPlacementWithCustomProperties() async throws {
         let placement = Placements.custom(divName: "div1", adTypes: [5])
         placement.flightId = 699801
         placement.zoneIds = [136961]
@@ -81,6 +82,14 @@ final class DecisionSDKAsyncAwaitTests: XCTestCase {
         } catch {
             XCTFail(error.localizedDescription)
         }
+        
+        let sent = try StubAPIURLProtocol.sentPlacement()
+        XCTAssertEqual(sent["flightId"] as? Int, 699801)
+        XCTAssertEqual(sent["zoneIds"] as? [Int], [136961])
+        let properties = try XCTUnwrap(sent["properties"] as? [String: Any])
+        XCTAssertEqual(properties["custom_key"] as? String, "custom_value")
+        XCTAssertEqual(properties["foos"] as? [String], ["bar", "baz", "quux"])
+        XCTAssertEqual(properties["minions"] as? [String: Int], ["stuart": 12, "kevin": 13, "bob": 18])
     }
     
     func testRequestMultiplePlacementsReturnsDecisionsForEach() async {
@@ -98,7 +107,7 @@ final class DecisionSDKAsyncAwaitTests: XCTestCase {
         XCTAssertNotNil(response.decisions["div2"])
     }
     
-    func testRequestPlacementsWithOptions() async {
+    func testRequestPlacementsWithOptions() async throws {
         let placement = Placements.custom(divName: "div1", adTypes: [5])
         placement.adId = 1
         placement.campaignId = 1
@@ -119,7 +128,19 @@ final class DecisionSDKAsyncAwaitTests: XCTestCase {
             return
         }
         
-        XCTAssertNotNil(response.decisions.keys.contains("div1"))
+        XCTAssertNotNil(response.decisions["div1"])
+        
+        let body = try StubAPIURLProtocol.sentDecisionRequest()
+        XCTAssertEqual(body["keywords"] as? [String], ["cheese", "apples", "wine"])
+        XCTAssertEqual(body["blockedCreatives"] as? [Int], [1, 2, 3])
+        XCTAssertEqual(body["flightViewTimes"] as? [String: [Int]], ["1234": [1512512, 1241212]])
+        XCTAssertEqual((body["consent"] as? [String: Any])?["gdpr"] as? Bool, true)
+        let sent = try StubAPIURLProtocol.sentPlacement()
+        XCTAssertEqual(sent["adId"] as? Int, 1)
+        XCTAssertEqual(sent["campaignId"] as? Int, 1)
+        XCTAssertEqual(sent["flightId"] as? Int, 1)
+        XCTAssertEqual(sent["eventIds"] as? [Int], [123])
+        XCTAssertEqual((sent["properties"] as? [String: Any])?["key"] as? String, "val")
     }
     
     func testCanReadUser() async {
@@ -144,7 +165,7 @@ final class DecisionSDKAsyncAwaitTests: XCTestCase {
         )
     }
     
-    func testCanPostUserProperties() async {
+    func testCanPostUserProperties() async throws {
         let userKey = "ue1-e397eb5990"
         fakeKeyStore.save(userKey: userKey)
         
@@ -159,9 +180,13 @@ final class DecisionSDKAsyncAwaitTests: XCTestCase {
             XCTFail()
             return
         }
+        
+        let sent = try StubAPIURLProtocol.sentUserDBRequest("POST", "custom")
+        XCTAssertEqual(sent.query["userKey"], userKey)
+        XCTAssertEqual(sent.json?["favoriteFoods"] as? [String], ["apple", "banana"])
     }
     
-    func testCanOptOut() async {
+    func testCanOptOut() async throws {
         let userKey = UUID().uuidString
         fakeKeyStore.save(userKey: userKey)
         
@@ -171,11 +196,13 @@ final class DecisionSDKAsyncAwaitTests: XCTestCase {
             XCTFail()
             return
         }
+        
+        XCTAssertEqual(try StubAPIURLProtocol.sentUserDBRequest("GET", "optOut/i.gif").query["userKey"], userKey)
     }
     
     func testSavesUserKeyOnPlacementRequest() async {
         let fakeKeyStore = FakeKeyStore()
-        let sdk = DecisionSDK(keyStore: fakeKeyStore)
+        let sdk = makeStubbedSDK(keyStore: fakeKeyStore)
         
         let placement = Placements.standard(divName: "div1", adTypes: [5])
         let result = await sdk.request(placement: placement)
@@ -202,7 +229,7 @@ final class DecisionSDKAsyncAwaitTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(decisions.count, 1)
     }
     
-    func testCanAddUserInterest() async {
+    func testCanAddUserInterest() async throws {
         let userKey = "ue1-e397eb5990"
         fakeKeyStore.save(userKey: userKey)
         
@@ -212,9 +239,13 @@ final class DecisionSDKAsyncAwaitTests: XCTestCase {
             XCTFail()
             return
         }
+        
+        let sent = try StubAPIURLProtocol.sentUserDBRequest("GET", "interest/i.gif")
+        XCTAssertEqual(sent.query["interest"], "cats")
+        XCTAssertEqual(sent.query["userKey"], userKey)
     }
     
-    func testCanRetargetUser() async {
+    func testCanRetargetUser() async throws {
         let userKey = "ue1-e397eb5990"
         fakeKeyStore.save(userKey: userKey)
         
@@ -224,9 +255,11 @@ final class DecisionSDKAsyncAwaitTests: XCTestCase {
             XCTFail()
             return
         }
+        
+        XCTAssertEqual(try StubAPIURLProtocol.sentUserDBRequest("GET", "rt/1/1/i.gif").query["userKey"], userKey)
     }
     
-    func testSimpleFirePixel() async {
+    func testSimpleFirePixel() async throws {
         let placement = Placements.standard(divName: "div1", adTypes: [4, 5], count: 3)
         let result = await sdk.request(placement: placement)
         
@@ -252,6 +285,11 @@ final class DecisionSDKAsyncAwaitTests: XCTestCase {
         
         XCTAssertEqual(r.statusCode, 302)
         XCTAssertEqual(r.location, "http://adzerk.com")
+        
+        // The 302 shows that the SDK did not follow the redirect. See StubAPITests.
+        let sent = try XCTUnwrap(StubAPIURLProtocol.lastRequest("GET", "/r"))
+        XCTAssertEqual(sent.query["additional"], "1.25")
+        XCTAssertNil(StubAPIURLProtocol.requests.first { $0.url.host == StubAPIURLProtocol.clickTarget.host })
     }
 }
 
