@@ -31,11 +31,20 @@ final class DecisionViewTests: XCTestCase {
         let observer = LoadObserver()
         let webView = WKWebView(frame: CGRect(x: 0, y: 0, width: 320, height: 50))
         webView.navigationDelegate = observer
+        #if canImport(UIKit)
+        // iOS gives a web view that is not in a visible window a low priority. On a busy machine, the load then
+        // takes minutes.
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 320, height: 480))
+        window.isHidden = false
+        window.addSubview(webView)
+        defer { window.isHidden = true }
+        #endif
         webView.loadHTMLString("<p>warm-up</p>", baseURL: nil)
         let deadline = Date().addingTimeInterval(120)
         while !observer.isDone && Date() < deadline {
             RunLoop.main.run(until: Date().addingTimeInterval(0.05))
         }
+        XCTAssertTrue(observer.isDone, "WebKit did not load a blank page in 2 minutes")
     }
 
     private final class LoadObserver: NSObject, WKNavigationDelegate {
