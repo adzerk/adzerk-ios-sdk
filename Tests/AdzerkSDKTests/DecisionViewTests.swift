@@ -19,6 +19,35 @@ final class DecisionViewTests: XCTestCase {
     private var inlineRtb: PlacementDecision!
     private var scriptClick: PlacementDecision!
 
+    #if canImport(WebKit) && (canImport(UIKit) || canImport(AppKit))
+
+    /// The time limit for the load of an ad. It only matters when a load hangs.
+    private static let loadTimeout: TimeInterval = 30
+
+    /// Starts WebKit before the first test. On a CI simulator that has just started, the first page load can take
+    /// more than 20 seconds, and the first test that shows an ad would get that delay.
+    override class func setUp() {
+        super.setUp()
+        let observer = LoadObserver()
+        let webView = WKWebView(frame: CGRect(x: 0, y: 0, width: 320, height: 50))
+        webView.navigationDelegate = observer
+        webView.loadHTMLString("<p>warm-up</p>", baseURL: nil)
+        let deadline = Date().addingTimeInterval(120)
+        while !observer.isDone && Date() < deadline {
+            RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+        }
+    }
+
+    private final class LoadObserver: NSObject, WKNavigationDelegate {
+        private(set) var isDone = false
+
+        func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+            isDone = true
+        }
+    }
+
+    #endif
+
     override func setUp() {
         super.setUp()
         ImpressionLog.shared.removeAll()
@@ -203,7 +232,7 @@ final class DecisionViewTests: XCTestCase {
         XCTAssertEqual(view.subviews.count, 1)
         XCTAssertEqual(view.intrinsicContentSize, CGSize(width: 320, height: 50))
 
-        waitForExpectations(timeout: 10, handler: nil)
+        waitForExpectations(timeout: Self.loadTimeout, handler: nil)
 
         XCTAssertEqual(delegate.loadCount, 1)
         XCTAssertEqual(delegate.impressionCount, 1)
@@ -225,7 +254,7 @@ final class DecisionViewTests: XCTestCase {
         view.delegate = delegate
         XCTAssertTrue(view.show(inlineRtb, sdk: sdk))
 
-        waitForExpectations(timeout: 10, handler: nil)
+        waitForExpectations(timeout: Self.loadTimeout, handler: nil)
         XCTAssertEqual(transport.urls, [], "must not fire before the view is in a window")
 
         let window = Self.makeWindow(with: view)
@@ -250,7 +279,7 @@ final class DecisionViewTests: XCTestCase {
             delegates.append(delegate)
             windows.append(Self.makeWindow(with: view))
             XCTAssertTrue(view.show(inlineRtb, sdk: sdk))
-            waitForExpectations(timeout: 10, handler: nil)
+            waitForExpectations(timeout: Self.loadTimeout, handler: nil)
         }
 
         XCTAssertEqual(transport.urls.map { $0.absoluteString }, ["https://e-23.adzerk.net/i.gif?e=inline"])
@@ -268,7 +297,7 @@ final class DecisionViewTests: XCTestCase {
 
         // the markup calls click() on its link when it loads
         XCTAssertTrue(view.show(scriptClick, sdk: DecisionSDK(keyStore: FakeKeyStore(), transport: transport)))
-        waitForExpectations(timeout: 10, handler: nil)
+        waitForExpectations(timeout: Self.loadTimeout, handler: nil)
         RunLoop.main.run(until: Date().addingTimeInterval(1))
 
         XCTAssertEqual(delegate.openRequests, [], "a click() call from a script is not a click of the user")
@@ -292,7 +321,7 @@ final class DecisionViewTests: XCTestCase {
 
         XCTAssertTrue(view.show(scriptClick, sdk: DecisionSDK(keyStore: FakeKeyStore(), transport: transport)))
         XCTAssertNotNil(view.hitTest(CGPoint(x: 10, y: 10), with: TouchEvent()))
-        waitForExpectations(timeout: 10, handler: nil)
+        waitForExpectations(timeout: Self.loadTimeout, handler: nil)
         RunLoop.main.run(until: Date().addingTimeInterval(1))
 
         XCTAssertEqual(delegate.openRequests, [], "a touch is not a tap")
@@ -322,9 +351,9 @@ final class DecisionViewTests: XCTestCase {
         view.delegate = delegate
         let window = Self.makeWindow(with: view)
 
-        // Load first: the first load after the start of a simulator can take longer than TapGate.window.
+        // Load first, because a slow load can take longer than TapGate.window.
         XCTAssertTrue(view.show(scriptClick, sdk: DecisionSDK(keyStore: FakeKeyStore(), transport: transport)))
-        waitForExpectations(timeout: 30, handler: nil)
+        waitForExpectations(timeout: Self.loadTimeout, handler: nil)
         XCTAssertEqual(delegate.openRequests, [], "no tap yet")
 
         // the same click() call as in the markup, but a tap came before it
