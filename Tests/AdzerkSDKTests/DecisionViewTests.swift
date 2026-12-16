@@ -6,6 +6,9 @@ import UIKit
 #elseif canImport(AppKit)
 import AppKit
 #endif
+#if canImport(WebKit)
+import WebKit
+#endif
 
 final class DecisionViewTests: XCTestCase {
 
@@ -310,20 +313,26 @@ final class DecisionViewTests: XCTestCase {
 
     #endif
 
-    func testNavigationAfterTapIsAClick() {
+    func testNavigationAfterTapIsAClick() throws {
         let transport = RecordingTransport()
         let delegate = RecordingDelegate()
-        delegate.open = expectation(description: "click reported")
+        delegate.load = expectation(description: "markup loaded")
 
         let view = DecisionView(frame: CGRect(x: 0, y: 0, width: 320, height: 50))
         view.delegate = delegate
         let window = Self.makeWindow(with: view)
 
+        // Load first: the first load after the start of a simulator can take longer than TapGate.window.
         XCTAssertTrue(view.show(scriptClick, sdk: DecisionSDK(keyStore: FakeKeyStore(), transport: transport)))
-        // the same navigation as in the test above, but a tap came before it
+        waitForExpectations(timeout: 30, handler: nil)
+        XCTAssertEqual(delegate.openRequests, [], "no tap yet")
+
+        // the same click() call as in the markup, but a tap came before it
+        delegate.open = expectation(description: "click reported")
+        let webView = try XCTUnwrap(view.subviews.first as? WKWebView)
         view.tapGate.recordTap()
+        webView.evaluateJavaScript("document.getElementById('link').click()")
         waitForExpectations(timeout: 10, handler: nil)
-        RunLoop.main.run(until: Date().addingTimeInterval(0.5))
 
         XCTAssertEqual(delegate.openRequests.map { $0.absoluteString }, ["https://e-23.adzerk.net/r?e=script"])
         _ = window
