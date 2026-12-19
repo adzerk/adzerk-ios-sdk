@@ -330,6 +330,9 @@ final class DecisionViewTests: XCTestCase {
 
         XCTAssertTrue(view.show(scriptClick, sdk: DecisionSDK(keyStore: FakeKeyStore(), transport: transport)))
         XCTAssertNotNil(view.hitTest(CGPoint(x: 10, y: 10), with: TouchEvent()))
+        // Check the gate now too: after a load that takes longer than TapGate.window, a recorded touch has expired.
+        var gate = view.tapGate
+        XCTAssertFalse(gate.consume(), "a touch is not a tap")
         waitForExpectations(timeout: Self.loadTimeout, handler: nil)
         RunLoop.main.run(until: Date().addingTimeInterval(1))
 
