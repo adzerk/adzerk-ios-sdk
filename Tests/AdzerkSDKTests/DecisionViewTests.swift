@@ -1,12 +1,8 @@
 import XCTest
 @testable import AdzerkSDK
 
-#if canImport(UIKit)
+#if canImport(WebKit) && canImport(UIKit)
 import UIKit
-#elseif canImport(AppKit)
-import AppKit
-#endif
-#if canImport(WebKit)
 import WebKit
 #endif
 
@@ -19,7 +15,7 @@ final class DecisionViewTests: XCTestCase {
     private var inlineRtb: PlacementDecision!
     private var scriptClick: PlacementDecision!
 
-    #if canImport(WebKit) && (canImport(UIKit) || canImport(AppKit))
+    #if canImport(WebKit) && canImport(UIKit)
 
     /// The time limit for the load of an ad. It only matters when a load hangs.
     private static let loadTimeout: TimeInterval = 30
@@ -31,14 +27,12 @@ final class DecisionViewTests: XCTestCase {
         let observer = LoadObserver()
         let webView = WKWebView(frame: CGRect(x: 0, y: 0, width: 320, height: 50))
         webView.navigationDelegate = observer
-        #if canImport(UIKit)
         // iOS gives a web view that is not in a visible window a low priority. On a busy machine, the load then
         // takes minutes.
         let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 320, height: 480))
         window.isHidden = false
         window.addSubview(webView)
         defer { window.isHidden = true }
-        #endif
         webView.loadHTMLString("<p>warm-up</p>", baseURL: nil)
         let deadline = Date().addingTimeInterval(120)
         while !observer.isDone && Date() < deadline {
@@ -209,7 +203,7 @@ final class DecisionViewTests: XCTestCase {
 
     // MARK: - View
 
-    #if canImport(WebKit) && (canImport(UIKit) || canImport(AppKit))
+    #if canImport(WebKit) && canImport(UIKit)
 
     func testCanShow() {
         XCTAssertTrue(DecisionView.canShow(rtb))
@@ -313,8 +307,6 @@ final class DecisionViewTests: XCTestCase {
         _ = window
     }
 
-    #if canImport(UIKit)
-
     // UIKit hit-tests the view when a finger goes down, also if the touch then scrolls the page.
     func testScriptClickAfterTouchDownIsDropped() {
         final class TouchEvent: UIEvent {
@@ -352,8 +344,6 @@ final class DecisionViewTests: XCTestCase {
         XCTAssertFalse(recognizer.cancelsTouchesInView, "the web view must get the touches")
     }
 
-    #endif
-
     func testNavigationAfterTapIsAClick() throws {
         let transport = RecordingTransport()
         let delegate = RecordingDelegate()
@@ -380,17 +370,10 @@ final class DecisionViewTests: XCTestCase {
     }
 
     private static func makeWindow(with view: DecisionView) -> AnyObject {
-        #if canImport(UIKit)
         let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 320, height: 480))
         window.isHidden = false
         window.addSubview(view)
         return window
-        #else
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 320, height: 480), styleMask: [.borderless], backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false
-        window.contentView?.addSubview(view)
-        return window
-        #endif
     }
 
     private final class RecordingDelegate: DecisionViewDelegate {
