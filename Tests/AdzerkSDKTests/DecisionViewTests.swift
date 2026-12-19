@@ -18,7 +18,7 @@ final class DecisionViewTests: XCTestCase {
     #if canImport(WebKit) && canImport(UIKit)
 
     /// The time limit for the load of an ad. It only matters when a load hangs.
-    private static let loadTimeout: TimeInterval = 30
+    private static let loadTimeout: TimeInterval = 120
 
     /// Starts WebKit before the first test. On a CI simulator that has just started, the first page load can take
     /// more than 20 seconds, and the first test that shows an ad would get that delay.
