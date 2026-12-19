@@ -3,18 +3,13 @@
 //  AdzerkSDK
 //
 
-#if canImport(WebKit) && (canImport(UIKit) || canImport(AppKit))
+// iOS only. Package.swift has macOS only to run the tests.
+#if canImport(WebKit) && canImport(UIKit)
 
 import Foundation
-import WebKit
-
-#if canImport(UIKit)
 import UIKit
-public typealias DecisionViewBase = UIView
-#else
-import AppKit
-public typealias DecisionViewBase = NSView
-#endif
+import UIKit.UIGestureRecognizerSubclass
+import WebKit
 
 /// Receives the events of a `DecisionView`. All methods are optional.
 public protocol DecisionViewDelegate: AnyObject {
@@ -50,7 +45,7 @@ public extension DecisionViewDelegate {
     Use of this view is optional. An app that reads the `PlacementDecision` and calls
     `DecisionSDK.recordImpression(pixelURL:)` itself continues to work.
  */
-public final class DecisionView: DecisionViewBase, WKNavigationDelegate, WKUIDelegate {
+public final class DecisionView: UIView, WKNavigationDelegate, WKUIDelegate {
 
     public weak var delegate: DecisionViewDelegate?
 
@@ -92,21 +87,18 @@ public final class DecisionView: DecisionViewBase, WKNavigationDelegate, WKUIDel
         // JavaScript stays on (the default): the markup of a bidder has scripts (AdChoices, measurement).
         // The markup gets no message handler, so it cannot call app code.
         let configuration = WKWebViewConfiguration()
-        #if canImport(UIKit)
         configuration.allowsInlineMediaPlayback = true
-        #endif
 
         let webView = WKWebView(frame: bounds, configuration: configuration)
         webView.navigationDelegate = self
         webView.uiDelegate = self
         webView.translatesAutoresizingMaskIntoConstraints = false
-        #if canImport(UIKit)
         webView.isOpaque = false
         webView.backgroundColor = .clear
         webView.scrollView.isScrollEnabled = false
         webView.scrollView.bounces = false
-        #endif
         addSubview(webView)
+        addGestureRecognizer(tapRecognizer)
 
         if let width = markup.width, let height = markup.height {
             creativeSize = CGSize(width: width, height: height)
@@ -168,7 +160,6 @@ public final class DecisionView: DecisionViewBase, WKNavigationDelegate, WKUIDel
         impressionGate?.isVisible = window != nil && !isHiddenOrHasHiddenAncestor
     }
 
-    #if canImport(UIKit)
     private var isHiddenOrHasHiddenAncestor: Bool {
         var view: UIView? = self
         while let current = view {
@@ -188,17 +179,6 @@ public final class DecisionView: DecisionViewBase, WKNavigationDelegate, WKUIDel
     public override var isHidden: Bool {
         didSet { updateVisibility() }
     }
-    #else
-    public override func viewDidMoveToWindow() {
-        super.viewDidMoveToWindow()
-        updateVisibility()
-    }
-
-    public override func viewDidUnhide() {
-        super.viewDidUnhide()
-        updateVisibility()
-    }
-    #endif
 
     // MARK: - WKNavigationDelegate
 
@@ -211,7 +191,7 @@ public final class DecisionView: DecisionViewBase, WKNavigationDelegate, WKUIDel
         gate.isLoaded = true
     }
 
-    // The ad document never navigates inside the web view. A navigation a short time after a touch is a click; a
+    // The ad document never navigates inside the web view. A navigation a short time after a tap is a click; a
     // navigation that the user did not start (a redirect or a click() call from a script) is dropped.
     public func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
         if let targetFrame = navigationAction.targetFrame, !targetFrame.isMainFrame {
@@ -243,24 +223,13 @@ public final class DecisionView: DecisionViewBase, WKNavigationDelegate, WKUIDel
 
     // MARK: - Click
 
-    // A touch on the view. The web view gets the touch as before.
-    #if canImport(UIKit)
-    public override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
-        let target = super.hitTest(point, with: event)
-        if target != nil, event?.type == .touches {
-            tapGate.recordTouch()
-        }
-        return target
+    // A tap on the view. The web view gets the touches as before.
+    // Not hitTest(_:with:): it is called when a finger goes down, so also for a touch that scrolls the page.
+    private lazy var tapRecognizer = PassiveTapRecognizer(target: self, action: #selector(recordTap))
+
+    @objc private func recordTap() {
+        tapGate.recordTap()
     }
-    #else
-    public override func hitTest(_ point: NSPoint) -> NSView? {
-        let target = super.hitTest(point)
-        if target != nil, let type = NSApplication.shared.currentEvent?.type, type == .leftMouseDown || type == .leftMouseUp {
-            tapGate.recordTouch()
-        }
-        return target
-    }
-    #endif
 
     private func handleNavigation(to url: URL) {
         guard tapGate.consume(), let click = AdClick(tapped: url, clickUrl: decision?.clickUrl) else {
@@ -272,12 +241,21 @@ public final class DecisionView: DecisionViewBase, WKNavigationDelegate, WKUIDel
         if let delegate = delegate, !delegate.decisionView(self, shouldOpen: click.openUrl) {
             return
         }
-        #if canImport(UIKit)
         UIApplication.shared.open(click.openUrl, options: [:], completionHandler: nil)
-        #else
-        NSWorkspace.shared.open(click.openUrl)
-        #endif
     }
+}
+
+/// Recognizes a tap together with all other gesture recognizers. It does not stop the recognizers of the web view
+/// or of the app, they do not stop it, and the web view gets all touches.
+private final class PassiveTapRecognizer: UITapGestureRecognizer {
+    override init(target: Any?, action: Selector?) {
+        super.init(target: target, action: action)
+        cancelsTouchesInView = false
+        delaysTouchesEnded = false
+    }
+
+    override func canPrevent(_ preventedGestureRecognizer: UIGestureRecognizer) -> Bool { false }
+    override func canBePrevented(by preventingGestureRecognizer: UIGestureRecognizer) -> Bool { false }
 }
 
 #endif

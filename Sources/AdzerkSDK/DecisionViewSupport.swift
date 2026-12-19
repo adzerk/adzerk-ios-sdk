@@ -145,30 +145,31 @@ final class ImpressionLog {
 }
 
 /** Decides if a navigation in the ad document comes from the user. A script in the markup can activate a link
-    without a touch, and the web view reports that as an activated link too. A navigation counts as a click only
-    if a touch on the view came a short time before it, and each touch permits one click.
+    without a tap, and the web view reports that as an activated link too. A navigation counts as a click only
+    if a tap on the view came a short time before it, and each tap permits one click. A touch that scrolls the
+    page or a long press is not a tap.
  */
 struct TapGate {
-    /// The longest time between a touch and the navigation that it starts
+    /// The longest time between a tap and the navigation that it starts
     static let window: TimeInterval = 3
 
-    private var lastTouch: TimeInterval?
+    private var lastTap: TimeInterval?
 
-    mutating func recordTouch(at time: TimeInterval = ProcessInfo.processInfo.systemUptime) {
-        lastTouch = time
+    mutating func recordTap(at time: TimeInterval = ProcessInfo.processInfo.systemUptime) {
+        lastTap = time
     }
 
-    /// Returns `true` if a touch permits a click now. The touch is then used.
+    /// Returns `true` if a tap permits a click now. The tap is then used.
     mutating func consume(at time: TimeInterval = ProcessInfo.processInfo.systemUptime) -> Bool {
-        guard let touch = lastTouch else {
+        guard let tap = lastTap else {
             return false
         }
-        lastTouch = nil
-        return time >= touch && time - touch <= Self.window
+        lastTap = nil
+        return time >= tap && time - tap <= Self.window
     }
 
     mutating func reset() {
-        lastTouch = nil
+        lastTap = nil
     }
 }
 

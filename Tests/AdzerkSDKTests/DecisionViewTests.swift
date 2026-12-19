@@ -1,10 +1,9 @@
 import XCTest
 @testable import AdzerkSDK
 
-#if canImport(UIKit)
+#if canImport(WebKit) && canImport(UIKit)
 import UIKit
-#elseif canImport(AppKit)
-import AppKit
+import WebKit
 #endif
 
 final class DecisionViewTests: XCTestCase {
@@ -15,6 +14,42 @@ final class DecisionViewTests: XCTestCase {
     private var nativeRtb: PlacementDecision!
     private var inlineRtb: PlacementDecision!
     private var scriptClick: PlacementDecision!
+
+    #if canImport(WebKit) && canImport(UIKit)
+
+    /// The time limit for the load of an ad. It only matters when a load hangs.
+    private static let loadTimeout: TimeInterval = 30
+
+    /// Starts WebKit before the first test. On a CI simulator that has just started, the first page load can take
+    /// more than 20 seconds, and the first test that shows an ad would get that delay.
+    override class func setUp() {
+        super.setUp()
+        let observer = LoadObserver()
+        let webView = WKWebView(frame: CGRect(x: 0, y: 0, width: 320, height: 50))
+        webView.navigationDelegate = observer
+        // iOS gives a web view that is not in a visible window a low priority. On a busy machine, the load then
+        // takes minutes.
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 320, height: 480))
+        window.isHidden = false
+        window.addSubview(webView)
+        defer { window.isHidden = true }
+        webView.loadHTMLString("<p>warm-up</p>", baseURL: nil)
+        let deadline = Date().addingTimeInterval(120)
+        while !observer.isDone && Date() < deadline {
+            RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+        }
+        XCTAssertTrue(observer.isDone, "WebKit did not load a blank page in 2 minutes")
+    }
+
+    private final class LoadObserver: NSObject, WKNavigationDelegate {
+        private(set) var isDone = false
+
+        func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+            isDone = true
+        }
+    }
+
+    #endif
 
     override func setUp() {
         super.setUp()
@@ -121,21 +156,21 @@ final class DecisionViewTests: XCTestCase {
 
     // MARK: - Click
 
-    func testTapGatePermitsOneClickForEachTouch() {
+    func testTapGatePermitsOneClickForEachTap() {
         var gate = TapGate()
-        XCTAssertFalse(gate.consume(at: 10), "no touch, so a script started the navigation")
+        XCTAssertFalse(gate.consume(at: 10), "no tap, so a script started the navigation")
 
-        gate.recordTouch(at: 10)
+        gate.recordTap(at: 10)
         XCTAssertTrue(gate.consume(at: 10.2))
-        XCTAssertFalse(gate.consume(at: 10.3), "one touch permits one click")
+        XCTAssertFalse(gate.consume(at: 10.3), "one tap permits one click")
     }
 
-    func testTapGateDropsNavigationLongAfterTouch() {
+    func testTapGateDropsNavigationLongAfterTap() {
         var gate = TapGate()
-        gate.recordTouch(at: 10)
+        gate.recordTap(at: 10)
         XCTAssertFalse(gate.consume(at: 10 + TapGate.window + 0.1))
 
-        gate.recordTouch(at: 20)
+        gate.recordTap(at: 20)
         gate.reset()
         XCTAssertFalse(gate.consume(at: 20.1))
     }
@@ -168,7 +203,7 @@ final class DecisionViewTests: XCTestCase {
 
     // MARK: - View
 
-    #if canImport(WebKit) && (canImport(UIKit) || canImport(AppKit))
+    #if canImport(WebKit) && canImport(UIKit)
 
     func testCanShow() {
         XCTAssertTrue(DecisionView.canShow(rtb))
@@ -200,7 +235,7 @@ final class DecisionViewTests: XCTestCase {
         XCTAssertEqual(view.subviews.count, 1)
         XCTAssertEqual(view.intrinsicContentSize, CGSize(width: 320, height: 50))
 
-        waitForExpectations(timeout: 10, handler: nil)
+        waitForExpectations(timeout: Self.loadTimeout, handler: nil)
 
         XCTAssertEqual(delegate.loadCount, 1)
         XCTAssertEqual(delegate.impressionCount, 1)
@@ -222,7 +257,7 @@ final class DecisionViewTests: XCTestCase {
         view.delegate = delegate
         XCTAssertTrue(view.show(inlineRtb, sdk: sdk))
 
-        waitForExpectations(timeout: 10, handler: nil)
+        waitForExpectations(timeout: Self.loadTimeout, handler: nil)
         XCTAssertEqual(transport.urls, [], "must not fire before the view is in a window")
 
         let window = Self.makeWindow(with: view)
@@ -247,14 +282,14 @@ final class DecisionViewTests: XCTestCase {
             delegates.append(delegate)
             windows.append(Self.makeWindow(with: view))
             XCTAssertTrue(view.show(inlineRtb, sdk: sdk))
-            waitForExpectations(timeout: 10, handler: nil)
+            waitForExpectations(timeout: Self.loadTimeout, handler: nil)
         }
 
         XCTAssertEqual(transport.urls.map { $0.absoluteString }, ["https://e-23.adzerk.net/i.gif?e=inline"])
         XCTAssertEqual(delegates.map { $0.impressionCount }, [1, 0, 0])
     }
 
-    func testScriptClickWithoutTouchIsDropped() {
+    func testScriptClickWithoutTapIsDropped() {
         let transport = RecordingTransport()
         let delegate = RecordingDelegate()
         delegate.load = expectation(description: "markup loaded")
@@ -265,44 +300,80 @@ final class DecisionViewTests: XCTestCase {
 
         // the markup calls click() on its link when it loads
         XCTAssertTrue(view.show(scriptClick, sdk: DecisionSDK(keyStore: FakeKeyStore(), transport: transport)))
-        waitForExpectations(timeout: 10, handler: nil)
+        waitForExpectations(timeout: Self.loadTimeout, handler: nil)
         RunLoop.main.run(until: Date().addingTimeInterval(1))
 
         XCTAssertEqual(delegate.openRequests, [], "a click() call from a script is not a click of the user")
         _ = window
     }
 
-    func testNavigationAfterTouchIsAClick() {
+    // UIKit hit-tests the view when a finger goes down, also if the touch then scrolls the page.
+    func testScriptClickAfterTouchDownIsDropped() {
+        final class TouchEvent: UIEvent {
+            override var type: UIEvent.EventType { .touches }
+        }
         let transport = RecordingTransport()
         let delegate = RecordingDelegate()
-        delegate.open = expectation(description: "click reported")
+        delegate.load = expectation(description: "markup loaded")
 
         let view = DecisionView(frame: CGRect(x: 0, y: 0, width: 320, height: 50))
         view.delegate = delegate
         let window = Self.makeWindow(with: view)
 
         XCTAssertTrue(view.show(scriptClick, sdk: DecisionSDK(keyStore: FakeKeyStore(), transport: transport)))
-        // the same navigation as in the test above, but a touch came before it
-        view.tapGate.recordTouch()
+        XCTAssertNotNil(view.hitTest(CGPoint(x: 10, y: 10), with: TouchEvent()))
+        // Check the gate now too: after a load that takes longer than TapGate.window, a recorded touch has expired.
+        var gate = view.tapGate
+        XCTAssertFalse(gate.consume(), "a touch is not a tap")
+        waitForExpectations(timeout: Self.loadTimeout, handler: nil)
+        RunLoop.main.run(until: Date().addingTimeInterval(1))
+
+        XCTAssertEqual(delegate.openRequests, [], "a touch is not a tap")
+        _ = window
+    }
+
+    func testTapRecognizerIsAddedOnceAndDoesNotCancelTouches() throws {
+        let sdk = DecisionSDK(keyStore: FakeKeyStore(), transport: RecordingTransport())
+        let view = DecisionView(frame: CGRect(x: 0, y: 0, width: 320, height: 50))
+        view.show(inlineRtb, sdk: sdk)
+        view.show(inlineRtb, sdk: sdk)
+
+        let recognizers = try XCTUnwrap(view.gestureRecognizers)
+        XCTAssertEqual(recognizers.count, 1)
+        let recognizer = try XCTUnwrap(recognizers.first as? UITapGestureRecognizer)
+        XCTAssertFalse(recognizer.cancelsTouchesInView, "the web view must get the touches")
+    }
+
+    func testNavigationAfterTapIsAClick() throws {
+        let transport = RecordingTransport()
+        let delegate = RecordingDelegate()
+        delegate.load = expectation(description: "markup loaded")
+
+        let view = DecisionView(frame: CGRect(x: 0, y: 0, width: 320, height: 50))
+        view.delegate = delegate
+        let window = Self.makeWindow(with: view)
+
+        // Load first, because a slow load can take longer than TapGate.window.
+        XCTAssertTrue(view.show(scriptClick, sdk: DecisionSDK(keyStore: FakeKeyStore(), transport: transport)))
+        waitForExpectations(timeout: Self.loadTimeout, handler: nil)
+        XCTAssertEqual(delegate.openRequests, [], "no tap yet")
+
+        // the same click() call as in the markup, but a tap came before it
+        delegate.open = expectation(description: "click reported")
+        let webView = try XCTUnwrap(view.subviews.first as? WKWebView)
+        view.tapGate.recordTap()
+        webView.evaluateJavaScript("document.getElementById('link').click()")
         waitForExpectations(timeout: 10, handler: nil)
-        RunLoop.main.run(until: Date().addingTimeInterval(0.5))
 
         XCTAssertEqual(delegate.openRequests.map { $0.absoluteString }, ["https://e-23.adzerk.net/r?e=script"])
         _ = window
     }
 
     private static func makeWindow(with view: DecisionView) -> AnyObject {
-        #if canImport(UIKit)
         let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 320, height: 480))
         window.isHidden = false
         window.addSubview(view)
         return window
-        #else
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 320, height: 480), styleMask: [.borderless], backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false
-        window.contentView?.addSubview(view)
-        return window
-        #endif
     }
 
     private final class RecordingDelegate: DecisionViewDelegate {
