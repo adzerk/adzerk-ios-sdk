@@ -200,6 +200,53 @@ client.firePixel(url: clickUrl, grossMerchandiseValue: 1.5) { ...
 Sets the gross merchandise value of $1.50 for the event.
 
 
+### Showing Ads with DecisionView
+
+`DecisionView` is an optional view that shows a `PlacementDecision` and records its impression. It works for direct ads and for programmatic (RTB) ads.
+
+A decision from a programmatic partner has one content with the type `rtb`. Its `body` is the HTML markup from the bidder, with tracking pixels. Its `data` has no `imageUrl` and no template fields, so code that reads only those shows nothing for it. The markup must be rendered in a web view so that the pixels and scripts of the bidder run.
+
+```swift
+let adView = DecisionView()
+container.addSubview(adView)
+
+client.request(placement: p) { result in
+    guard case .success(let response) = result,
+          let decision = response.decisions["div0"]?.first else { return }
+
+    if !adView.show(decision, sdk: client) {
+        // The view cannot show this decision (for example a custom template with no image).
+        // Render it in the app and call client.recordImpression(pixelURL:), as before.
+    }
+}
+```
+
+`show(_:sdk:)` does the following:
+
+- For an `rtb` content, it loads the `body` in a `WKWebView` that has the size of the creative (`width` and `height` from the content data, in points). The view also reports this size as its `intrinsicContentSize`.
+- For a direct ad, it loads the `body` of an `html` content, or the `imageUrl` of any other content as an image that links to the click URL. It returns `false` for a decision that has none of these, for an `rtb` body that is JSON (native ad), and for VAST.
+- It fires the impression URL one time for each decision, when the markup is loaded and the view is in a window and not hidden. A decision that is shown again, for example in a reused table view cell, records no second impression. Do not call `recordImpression(pixelURL:)` for a decision that the view shows.
+- When the user taps a link in the ad, it records the click and opens the target. For an `rtb` ad it fires the click URL of the decision and opens the link from the markup. For a direct ad it opens the click URL, which records the click and redirects to the target.
+- A navigation counts as a click only if a tap on the view came a short time before it. A script in the markup cannot open a URL or record a click without a tap. A touch that scrolls the page is not a tap.
+- The view opens `http` and `https` URLs only. It drops all other schemes (for example `tel`, `sms`, and custom app schemes) and records no click for them.
+
+To get the events, or to open the click target in the app, set a `DecisionViewDelegate`. All methods are optional:
+
+```swift
+extension AdViewController: DecisionViewDelegate {
+    func decisionViewDidRecordImpression(_ view: DecisionView) { }
+
+    func decisionView(_ view: DecisionView, shouldOpen url: URL) -> Bool {
+        // return false if the app opens the url itself
+        return true
+    }
+}
+```
+
+JavaScript is on in the web view, because the markup of a bidder uses scripts. The markup gets no script message handler, so it cannot call app code.
+
+An app that does not use `DecisionView` keeps full control. Use `decision.isRTB` or `content.isRTB` (`content.type == .rtb`) to find a programmatic ad, and render `content.body` in your own `WKWebView`.
+
 ### UserDB: Reading User Record
 
 ```swift
@@ -433,6 +480,8 @@ After a few seconds, your changes will be live on [https://adzerk.github.io/adze
 This SDK is released under the Apache 2.0 license. See [LICENSE](https://github.com/adzerk/adzerk-ios-sdk/tree/master/LICENSE) for more information.
 
 # Changelog
+
+- 2.4.0 (unreleased): Add `DecisionView`, an optional view that shows a decision (programmatic or direct), fires the impression URL one time when the ad is shown, and handles the click. Add `ContentType.rtb`, `Content.isRTB` and `PlacementDecision.isRTB` for ads from programmatic (RTB) partners
 
 - 2.4.0 (unreleased): Send a device `User-Agent` on all requests by default, and add the `userAgent` parameter to `DecisionSDK.init` to send a custom value. Earlier versions sent the `URLSession` default (`<App>/<build> CFNetwork/<version> Darwin/<version>`). This changes behavior: device type and OS detection now see a device User-Agent, so reporting by device can change after the upgrade
 

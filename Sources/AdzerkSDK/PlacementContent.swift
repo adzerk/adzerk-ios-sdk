@@ -10,7 +10,7 @@ import Foundation
 extension PlacementDecision {
     public struct Content: Codable {
         /// Indicates the type of content.
-        /// Examples: `css`, `html`, `js, `js-external`, or `raw`
+        /// Examples: `css`, `html`, `js, `js-external`, `raw`, or `rtb`
         public let type: ContentType?
         
         /// If the content uses a predefined template, this will be set to the name of the template
@@ -72,3 +72,24 @@ extension PlacementDecision.Content {
     }
 }
 
+extension PlacementDecision.Content.ContentType {
+    /// Content from a programmatic (RTB) partner. The `body` is the markup from the bidder.
+    ///
+    /// This is the same value that the decoder gives for this type, `.other("rtb")`, so code that
+    /// matches `.other` continues to work.
+    public static let rtb: PlacementDecision.Content.ContentType = .other("rtb")
+}
+
+extension PlacementDecision.Content {
+    /// `true` if a programmatic (RTB) partner supplied this content.
+    public var isRTB: Bool {
+        type == .rtb
+    }
+}
+
+extension PlacementDecision {
+    /// `true` if a programmatic (RTB) partner supplied the ad: the first content has the type `rtb`.
+    public var isRTB: Bool {
+        contents.first?.isRTB ?? false
+    }
+}
