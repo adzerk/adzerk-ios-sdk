@@ -1,1 +1,1 @@
-let AdzerkDecisionSDKVersionString = "2.3.4"
+let AdzerkDecisionSDKVersionString = "2.4.0"
