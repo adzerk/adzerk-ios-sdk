@@ -138,7 +138,6 @@
 		OBJ_45 /* XCTestManifests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = XCTestManifests.swift; sourceTree = "<group>"; };
 		OBJ_49 /* docsets */ = {isa = PBXFileReference; lastKnownFileType = text; path = docsets; sourceTree = SOURCE_ROOT; };
 		OBJ_50 /* LICENSE */ = {isa = PBXFileReference; lastKnownFileType = text; path = LICENSE; sourceTree = "<group>"; };
-		OBJ_51 /* adzerk-ios-sdk.podspec */ = {isa = PBXFileReference; lastKnownFileType = text; path = "adzerk-ios-sdk.podspec"; sourceTree = "<group>"; };
 		OBJ_52 /* README.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = README.md; sourceTree = "<group>"; };
 		OBJ_53 /* Gemfile */ = {isa = PBXFileReference; lastKnownFileType = text; path = Gemfile; sourceTree = "<group>"; };
 		OBJ_54 /* Gemfile.lock */ = {isa = PBXFileReference; lastKnownFileType = text; path = Gemfile.lock; sourceTree = "<group>"; };
@@ -236,7 +235,6 @@
 				OBJ_46 /* Products */,
 				OBJ_49 /* docsets */,
 				OBJ_50 /* LICENSE */,
-				OBJ_51 /* adzerk-ios-sdk.podspec */,
 				OBJ_52 /* README.md */,
 				OBJ_53 /* Gemfile */,
 				OBJ_54 /* Gemfile.lock */,

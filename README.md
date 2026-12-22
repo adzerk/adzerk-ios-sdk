@@ -6,7 +6,7 @@ Use of the Adzerk iOS SDK requires iOS 10.0 or later.
 
 ## Installation
 
-Installation of the framework can be done manually by building and copying the framework into your project, or with automatically with Swift Package Manager (preferred), Carthage, or CocoaPods.
+Installation of the framework can be done manually by building and copying the framework into your project, or with automatically with Swift Package Manager (preferred) or Carthage.
 
 Note that for manual and Carthage framework imports you may have to specify "Embedded Content Contains Swift Code" to avoid getting a linker error during build. Another way to force Xcode to load the Swift libraries is to add a single Swift source file to your project.
 
@@ -19,7 +19,7 @@ Using Xcode, add a Swift Package in the Project Settings tab. Enter the URL http
 If you're using [Carthage](https://github.com/Carthage/Carthage), add this to your `Cartfile`:
 
 ```ruby
-github "adzerk/adzerk-ios-sdk" ~> 2.3.4
+github "adzerk/adzerk-ios-sdk" ~> 2.4.0
 ```
 
 If you want to be on the bleeding edge, you can specify the `master` branch:
@@ -30,24 +30,6 @@ github "adzerk/adzerk-ios-sdk" "master"
 
 Then run `carthage update` to fetch and build the framework. You can find the framework in the `Carthage` folder, and you can add
 this to your project manually.
-
-### CocoaPods
-
-If you're using [CocoaPods](https://cocoapods.org), add this to your `Podfile`:
-
-```ruby
-pod 'adzerk-ios-sdk', '~> 2.3.4
-```
-
-Again, if you want to be on the latest master branch:
-
-```ruby
-use_frameworks!
-
-pod 'adzerk-ios-sdk', github: 'adzerk/adzerk-ios-sdk', branch: 'master'
-```
-
-Then run `pod install` to download the code and integrate it into your project. You'll then open the pod-created workspace instead of your project to build.
 
 ## Examples
 
@@ -481,9 +463,10 @@ This SDK is released under the Apache 2.0 license. See [LICENSE](https://github.
 
 # Changelog
 
-- 2.4.0 (unreleased): Add `DecisionView`, an optional view that shows a decision (programmatic or direct), fires the impression URL one time when the ad is shown, and handles the click. Add `ContentType.rtb`, `Content.isRTB` and `PlacementDecision.isRTB` for ads from programmatic (RTB) partners
-
-- 2.4.0 (unreleased): Send a device `User-Agent` on all requests by default, and add the `userAgent` parameter to `DecisionSDK.init` to send a custom value. Earlier versions sent the `URLSession` default (`<App>/<build> CFNetwork/<version> Darwin/<version>`). This changes behavior: device type and OS detection now see a device User-Agent, so reporting by device can change after the upgrade
+- 2.4.0:
+  - Send a device `User-Agent` on all requests by default, and add the `userAgent` parameter to `DecisionSDK.init` to send a custom value. Earlier versions sent the `URLSession` default (`<App>/<build> CFNetwork/<version> Darwin/<version>`). This changes behavior: device type and OS detection now see a device User-Agent, so reporting by device can change after the upgrade
+  - Add `DecisionView`, an optional view that shows a decision (programmatic or direct), fires the impression URL one time when the ad is shown, and handles the click. Add `ContentType.rtb`, `Content.isRTB` and `PlacementDecision.isRTB` for ads from programmatic (RTB) partners
+  - Remove CocoaPods support. CocoaPods trunk is read-only, and the last version there is 2.2.0. Use Swift Package Manager or Carthage
 
 - 2.3.1: Add support for group property to User schema
 
